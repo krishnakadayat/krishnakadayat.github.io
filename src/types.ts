@@ -52,3 +52,21 @@ export interface Skill {
   name: string;
   level: number; // percentage or level
 }
+
+export interface Course {
+  id?: string;
+  title: string;
+  slug: string;
+  description: string;
+  coverImage: string;
+  price: number;
+  currency: string;
+  category: string;
+  level: "Beginner" | "Intermediate" | "Advanced";
+  durationHours: number;
+  featured: boolean;
+  published: boolean;
+  stripePriceId: string;
+  createdAt?: string;
+  updatedAt?: string;
+}

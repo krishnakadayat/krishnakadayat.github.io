@@ -17,8 +17,7 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
   const navLinks = [
     { name: "Home", path: "/" },
     { name: "About", path: "/about" },
-    { name: "Projects", path: "/projects" },
-    { name: "Blog", path: "/blog" },
+    { name: "Courses", path: "/courses" },
     { name: "Contact", path: "/contact" }
   ];
 
@@ -30,14 +29,20 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
   };
 
   return (
-    <nav className="sticky top-0 z-40 w-full border-b border-zinc-200/50 dark:border-slate-900 bg-[#F4F4F6]/80 dark:bg-[#0A0A0B]/85 backdrop-blur-md">
+    <nav
+      className="sticky top-0 z-40 w-full border-b border-[#4a171b] bg-[#14090a]/95 backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.18)]"
+      style={{
+        backgroundColor: darkMode ? "rgba(20, 9, 10, 0.96)" : "rgba(255, 250, 250, 0.96)",
+        borderColor: darkMode ? "#4a171b" : "#eadada",
+      }}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
           <div className="flex-shrink-0 flex items-center">
-            <Link to="/" className="flex items-center space-x-2 text-zinc-900 dark:text-zinc-50 font-mono font-semibold tracking-wider text-lg">
-              <Terminal size={18} className="text-zinc-600 dark:text-zinc-400" />
-              <span>KRISHNA<span className="text-zinc-400">.K</span></span>
+            <Link to="/" className="flex items-center space-x-2 text-zinc-900 dark:text-zinc-50 font-serif font-bold tracking-[0.08em] text-lg">
+              <span className="text-[#c53b44]">KRISHNA</span>
+              <span className="text-xs font-sans tracking-normal text-zinc-500 dark:text-[#c9aeb0]">ACADEMY</span>
             </Link>
           </div>
 
@@ -49,15 +54,15 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
                 to={link.path}
                 className={`relative px-3 py-2 rounded-md font-mono text-xs tracking-tight transition-colors duration-200 ${
                   isActive(link.path)
-                    ? "text-zinc-900 dark:text-white font-medium"
-                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                    ? "text-slate-900 dark:text-white font-medium"
+                    : "text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-300"
                 }`}
               >
                 {link.name}
                 {isActive(link.path) && (
                   <motion.div
                     layoutId="navbar-indicator"
-                    className="absolute bottom-0 left-3 right-3 h-0.5 bg-zinc-900 dark:bg-white"
+                    className="absolute bottom-0 left-3 right-3 h-0.5 bg-gradient-to-r from-red-500 to-blue-600 rounded-full"
                     transition={{ type: "spring", stiffness: 380, damping: 30 }}
                   />
                 )}
@@ -69,7 +74,7 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
               <div className="flex items-center space-x-1 pl-2 border-l border-gray-200 dark:border-gray-800">
                 <Link
                   to="/admin"
-                  className="flex items-center space-x-1 bg-zinc-100 dark:bg-zinc-900 hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200 px-3 py-1.5 rounded-md font-mono text-xs"
+                  className="flex items-center space-x-1 bg-gradient-to-r from-blue-600 to-red-500 hover:brightness-110 text-white px-3 py-1.5 rounded-md font-mono text-xs shadow-sm"
                 >
                   <LayoutDashboard size={13} />
                   <span>Dashboard</span>
@@ -94,7 +99,7 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
             {/* Dark Mode Toggle */}
             <button
               onClick={() => setDarkMode(!darkMode)}
-              className="ml-4 p-2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white rounded-full transition-colors bg-zinc-100/50 dark:bg-zinc-900/50"
+              className="ml-4 p-2 text-blue-600 dark:text-blue-300 hover:text-red-500 dark:hover:text-red-400 rounded-full transition-colors bg-blue-50 dark:bg-slate-900 border border-blue-100 dark:border-slate-800"
               aria-label="Toggle Theme"
             >
               {darkMode ? <Sun size={15} /> : <Moon size={15} />}
@@ -105,7 +110,7 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
           <div className="flex items-center space-x-2 md:hidden">
             <button
               onClick={() => setDarkMode(!darkMode)}
-              className="p-1.5 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white rounded-full transition-colors bg-zinc-100/50 dark:bg-zinc-900/50"
+              className="p-1.5 text-blue-600 dark:text-blue-300 hover:text-red-500 dark:hover:text-red-400 rounded-full transition-colors bg-blue-50 dark:bg-slate-900 border border-blue-100 dark:border-slate-800"
               aria-label="Toggle Theme"
             >
               {darkMode ? <Sun size={14} /> : <Moon size={14} />}

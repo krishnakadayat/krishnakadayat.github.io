@@ -1,13 +1,13 @@
-import { 
-  collection, 
-  getDocs, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  doc, 
-  query, 
-  orderBy, 
-  Timestamp 
+import {
+  collection,
+  getDocs,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  doc,
+  query,
+  orderBy,
+  Timestamp
 } from "firebase/firestore";
 import { db } from "../firebase/firebase";
 import { Project } from "../types";
@@ -47,51 +47,70 @@ const defaultProjects: Omit<Project, 'id'>[] = [
   }
 ];
 
+function normalizeProject(docId: string, data: any): Project {
+  let dateValue = data.createdAt;
+  if (dateValue && typeof dateValue.toDate === "function") {
+    dateValue = dateValue.toDate();
+  } else if (dateValue && dateValue.seconds) {
+    dateValue = new Date(dateValue.seconds * 1000);
+  } else if (dateValue) {
+    dateValue = new Date(dateValue);
+  }
+
+  return {
+    id: docId,
+    title: data.title || "",
+    description: data.description || "",
+    image: data.image || "",
+    github: data.github || "",
+    demo: data.demo || "",
+    technologies: Array.isArray(data.technologies) ? data.technologies : [],
+    featured: Boolean(data.featured),
+    createdAt: dateValue
+  } as Project;
+}
+
 export async function getProjects(): Promise<Project[]> {
   try {
     const colRef = collection(db, COLLECTION_NAME);
     const q = query(colRef, orderBy("createdAt", "desc"));
     const snapshot = await getDocs(q);
-    
+
     if (snapshot.empty) {
-      // Auto-seeds Firestore on empty state so the site looks fantastic
       const seeded: Project[] = [];
-      for (const p of defaultProjects) {
+      for (const project of defaultProjects) {
         const docRef = await addDoc(colRef, {
-          ...p,
-          createdAt: Timestamp.fromDate(p.createdAt as Date)
+          ...project,
+          createdAt: Timestamp.fromDate(project.createdAt as Date)
         });
-        seeded.push({ id: docRef.id, ...p, createdAt: p.createdAt });
+        seeded.push({ id: docRef.id, ...project, createdAt: project.createdAt });
       }
       return seeded;
     }
-    
-    return snapshot.docs.map(doc => {
-      const data = doc.data();
-      let dateVal = data.createdAt;
-      if (dateVal && typeof dateVal.toDate === "function") {
-        dateVal = dateVal.toDate();
-      } else if (dateVal && dateVal.seconds) {
-        dateVal = new Date(dateVal.seconds * 1000);
-      } else {
-        dateVal = new Date(dateVal);
-      }
-      return {
-        id: doc.id,
-        title: data.title || "",
-        description: data.description || "",
-        image: data.image || "",
-        github: data.github || "",
-        demo: data.demo || "",
-        technologies: data.technologies || [],
-        featured: data.featured ?? false,
-        createdAt: dateVal
-      } as Project;
-    });
+
+    return snapshot.docs.map((docSnap) => normalizeProject(docSnap.id, docSnap.data()));
   } catch (error) {
-    console.error("Error retrieving projects:", error);
-    // Return default offline static values if network or firestore fails helper
-    return defaultProjects.map((p, idx) => ({ id: `offline-${idx}`, ...p }));
+    console.error("Error retrieving projects from Firestore:", error);
+
+    try {
+      const res = await fetch("/api/projects");
+      if (!res.ok) throw new Error("Project API fallback failed");
+      const data = await res.json();
+      return data.map((d: any) => ({
+        id: d.id,
+        title: d.title || "",
+        description: d.description || "",
+        image: d.image || "",
+        github: d.github || "",
+        demo: d.demo || "",
+        technologies: d.technologies || [],
+        featured: d.featured ?? false,
+        createdAt: d.createdAt ? new Date(d.createdAt) : new Date()
+      } as Project));
+    } catch (fallbackError) {
+      console.error("Error retrieving projects via API fallback:", fallbackError);
+      return defaultProjects.map((project, idx) => ({ id: `offline-${idx}`, ...project }));
+    }
   }
 }
 
@@ -99,6 +118,8 @@ export async function addProject(project: Omit<Project, 'id'>): Promise<string> 
   const colRef = collection(db, COLLECTION_NAME);
   const docRef = await addDoc(colRef, {
     ...project,
+    technologies: project.technologies || [],
+    featured: Boolean(project.featured),
     createdAt: Timestamp.fromDate(new Date())
   });
   return docRef.id;

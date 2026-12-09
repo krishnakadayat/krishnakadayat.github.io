@@ -1,0 +1,26 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Course {
+  id            String   @id @default(cuid())
+  title         String
+  slug          String   @unique
+  description   String   @db.Text
+  coverImage    String
+  price         Decimal  @db.Decimal(10, 2)
+  currency      String   @default("usd")
+  category      String
+  level         String
+  durationHours Int      @default(0)
+  featured      Boolean  @default(false)
+  published     Boolean  @default(false)
+  stripePriceId String   @default("")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}

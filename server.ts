@@ -3,11 +3,16 @@ import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import { createServer as createViteServer } from "vite";
+import fs from "fs";
+import { promisify } from "util";
+const readFile = promisify(fs.readFile);
+const writeFile = promisify(fs.writeFile);
 
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
+const HMR_PORT = process.env.HMR_PORT ? Number(process.env.HMR_PORT) : 24679;
 
 app.use(express.json());
 
@@ -25,114 +30,74 @@ function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
-// GitHub Stats API proxy for username krishnakadayat1
-app.get("/api/github", async (req, res) => {
+// Public GitHub profile and recent activity for username krishnakadayat1
+app.get("/api/github", async (_req, res) => {
   const username = "krishnakadayat1";
-  
-  // Safe default fallback data if GitHub API fails/rate limits
-  const fallbackData = {
-    profile: {
-      login: "krishnakadayat1",
-      name: "Krishna Kadayat",
-      avatar_url: "https://avatars.githubusercontent.com/u/120610931?v=4", // fallback realistic avatar
-      bio: "Full Stack Developer | Building scalable applications using React, Node.js, and Cloud architectures.",
-      public_repos: 34,
-      followers: 82,
-      following: 54,
-      html_url: "https://github.com/krishnakadayat1"
-    },
-    repos: [
-      {
-        name: "ai-intellicode",
-        description: "AI-powered web editor using @google/genai to explain and optimize code in real-time.",
-        stargazers_count: 24,
-        forks_count: 5,
-        language: "TypeScript",
-        html_url: "https://github.com/krishnakadayat1/ai-intellicode"
-      },
-      {
-        name: "ecosphere",
-        description: "A gorgeous, gamified, collaborative habit tracker built with React 19 & Firebase.",
-        stargazers_count: 18,
-        forks_count: 3,
-        language: "React",
-        html_url: "https://github.com/krishnakadayat1/ecosphere"
-      },
-      {
-        name: "devmetrics",
-        description: "Automated repo visualizer and analytics dashboards built with D3.js and Tailwind.",
-        stargazers_count: 12,
-        forks_count: 2,
-        language: "TypeScript",
-        html_url: "https://github.com/krishnakadayat1/devmetrics"
-      },
-      {
-        name: "portfolio-platform",
-        description: "My personal developer portfolio platform with dynamic Firestore blogs and CMS support.",
-        stargazers_count: 9,
-        forks_count: 1,
-        language: "TypeScript",
-        html_url: "https://github.com/krishnakadayat1/portfolio-platform"
-      }
-    ],
-    contributions: {
-      total: 1242,
-      lastYear: 840,
-      activeWeeksPercent: 88
-    }
-  };
 
   try {
     const headers = {
-      "User-Agent": "portfolio-platform-app"
+      "User-Agent": "portfolio-platform-app",
+      "Accept": "application/vnd.github+json"
     };
+    const [profileRes, eventsRes] = await Promise.all([
+      fetch(`https://api.github.com/users/${username}`, { headers }),
+      fetch(`https://api.github.com/users/${username}/events?per_page=100`, { headers })
+    ]);
 
-    // Attempt to fetch profile info
-    const profileRes = await fetch(`https://api.github.com/users/${username}`, { headers });
-    if (!profileRes.ok) {
-      throw new Error(`GitHub Profile fetch status: ${profileRes.status}`);
-    }
-    const profile = await profileRes.json();
-
-    // Attempt to fetch repositories sorted by updated date
-    const reposRes = await fetch(`https://api.github.com/users/${username}/repos?sort=updated&per_page=6`, { headers });
-    let repos = [];
-    if (reposRes.ok) {
-      const rawRepos = await reposRes.json();
-      repos = rawRepos.map((r: any) => ({
-        name: r.name,
-        description: r.description,
-        stargazers_count: r.stargazers_count,
-        forks_count: r.forks,
-        language: r.language,
-        html_url: r.html_url
-      }));
-    } else {
-      repos = fallbackData.repos;
+    if (!profileRes.ok || !eventsRes.ok) {
+      const failedResponse = !profileRes.ok ? profileRes : eventsRes;
+      throw new Error(`GitHub API request failed with status ${failedResponse.status}`);
     }
 
+    const profile = await profileRes.json() as {
+      login: string;
+      name: string | null;
+      avatar_url: string;
+      bio: string | null;
+      public_repos: number;
+      followers: number;
+      following: number;
+      html_url: string;
+    };
+    const events = await eventsRes.json() as Array<{
+      type: string;
+      created_at: string;
+      payload?: { commits?: unknown[] };
+    }>;
+
+    const now = new Date();
+    const startOfToday = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const dailyCommits = Array.from({ length: 7 }, (_, index) => {
+      const start = startOfToday - (6 - index) * 24 * 60 * 60 * 1000;
+      const end = start + 24 * 60 * 60 * 1000;
+      return events.reduce((count, event) => {
+        const eventTime = Date.parse(event.created_at);
+        if (event.type !== "PushEvent" || eventTime < start || eventTime >= end) return count;
+        return count + (event.payload?.commits?.length ?? 0);
+      }, 0);
+    });
+
+    res.set("Cache-Control", "public, max-age=300");
     res.json({
       profile: {
         login: profile.login,
-        name: profile.name || "Krishna Kadayat",
+        name: profile.name || profile.login,
         avatar_url: profile.avatar_url,
-        bio: profile.bio || fallbackData.profile.bio,
+        bio: profile.bio,
         public_repos: profile.public_repos,
         followers: profile.followers,
         following: profile.following,
         html_url: profile.html_url
       },
-      repos,
-      contributions: {
-        total: 1350, // Realistic estimation for the active portfolio
-        lastYear: 902,
-        activeWeeksPercent: 92
+      activity: {
+        commitsLast7Days: dailyCommits.reduce((total, count) => total + count, 0),
+        dailyCommits,
+        latestEventAt: events[0]?.created_at ?? null
       }
     });
-
   } catch (error) {
-    console.warn("GitHub API error or rate-limited. Serving beautiful fallback mock data.", error);
-    res.json(fallbackData);
+    console.error("GitHub activity request failed:", error);
+    res.status(502).json({ error: "GitHub activity is temporarily unavailable." });
   }
 });
 
@@ -219,7 +184,12 @@ ${formattedMsgs || "(No messages yet)"}`;
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: {
+          port: HMR_PORT,
+        },
+      },
       appType: "spa",
     });
     app.use(vite.middlewares);
@@ -237,3 +207,218 @@ async function startServer() {
 }
 
 startServer();
+
+// --- Simple JSON-backed Projects CRUD API (file: data/projects.json) ---
+const DATA_DIR = path.join(process.cwd(), "data");
+const PROJECTS_FILE = path.join(DATA_DIR, "projects.json");
+
+async function ensureDataFile(): Promise<void> {
+  try {
+    await readFile(PROJECTS_FILE, "utf8");
+  } catch (err) {
+    // create data directory and seed empty array
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      await writeFile(PROJECTS_FILE, JSON.stringify([]), "utf8");
+    } catch (e) {
+      console.error("Failed creating data store:", e);
+    }
+  }
+}
+
+async function readProjects(): Promise<any[]> {
+  await ensureDataFile();
+  const raw = await readFile(PROJECTS_FILE, "utf8");
+  try {
+    return JSON.parse(raw || "[]");
+  } catch (e) {
+    return [];
+  }
+}
+
+async function writeProjects(items: any[]): Promise<void> {
+  await writeFile(PROJECTS_FILE, JSON.stringify(items, null, 2), "utf8");
+}
+
+app.get("/api/projects", async (req, res) => {
+  try {
+    const items = await readProjects();
+    res.json(items.reverse());
+  } catch (err) {
+    console.error("Failed reading projects store:", err);
+    res.status(500).json({ error: "Failed reading projects" });
+  }
+});
+
+app.post("/api/projects", async (req, res) => {
+  try {
+    const payload = req.body;
+    const items = await readProjects();
+    const id = String(Date.now());
+    const createdAt = new Date();
+    const newItem = { id, ...payload, createdAt };
+    items.push(newItem);
+    await writeProjects(items);
+    res.status(201).json(newItem);
+  } catch (err) {
+    console.error("Failed creating project:", err);
+    res.status(500).json({ error: "Failed creating project" });
+  }
+});
+
+app.put("/api/projects/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const payload = req.body;
+    const items = await readProjects();
+    const idx = items.findIndex(p => String(p.id) === String(id));
+    if (idx === -1) return res.status(404).json({ error: "Not found" });
+    items[idx] = { ...items[idx], ...payload };
+    await writeProjects(items);
+    res.json(items[idx]);
+  } catch (err) {
+    console.error("Failed updating project:", err);
+    res.status(500).json({ error: "Failed updating project" });
+  }
+});
+
+app.delete("/api/projects/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const items = await readProjects();
+    const filtered = items.filter(p => String(p.id) !== String(id));
+    await writeProjects(filtered);
+    res.status(204).end();
+  } catch (err) {
+    console.error("Failed deleting project:", err);
+    res.status(500).json({ error: "Failed deleting project" });
+  }
+});
+
+// --- Course CMS API (MySQL/Prisma with a local JSON fallback) ---
+const COURSES_FILE = path.join(DATA_DIR, "courses.json");
+
+async function ensureCoursesFile(): Promise<void> {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    await readFile(COURSES_FILE, "utf8");
+  } catch {
+    await writeFile(COURSES_FILE, "[]", "utf8");
+  }
+}
+
+async function readCourses(): Promise<any[]> {
+  await ensureCoursesFile();
+  return JSON.parse(await readFile(COURSES_FILE, "utf8"));
+}
+
+async function writeCourses(items: any[]): Promise<void> {
+  await ensureCoursesFile();
+  await writeFile(COURSES_FILE, JSON.stringify(items, null, 2), "utf8");
+}
+
+function validateCourse(payload: any, partial = false) {
+  const errors: string[] = [];
+  if (!partial || payload.title !== undefined) {
+    if (typeof payload.title !== "string" || payload.title.trim().length < 3) errors.push("Title must be at least 3 characters.");
+  }
+  if (!partial || payload.description !== undefined) {
+    if (typeof payload.description !== "string" || payload.description.trim().length < 20) errors.push("Description must be at least 20 characters.");
+  }
+  if (!partial || payload.price !== undefined) {
+    const price = Number(payload.price);
+    if (!Number.isFinite(price) || price < 0) errors.push("Price must be zero or greater.");
+  }
+  if (!partial || payload.durationHours !== undefined) {
+    const duration = Number(payload.durationHours);
+    if (!Number.isFinite(duration) || duration < 0) errors.push("Duration must be zero or greater.");
+  }
+  if (!partial || payload.level !== undefined) {
+    if (!["Beginner", "Intermediate", "Advanced"].includes(payload.level)) errors.push("Level is invalid.");
+  }
+  if (errors.length) {
+    const err = new Error(errors.join(" "));
+  }
+  return errors;
+}
+
+app.get("/api/courses", async (_req, res) => {
+  try {
+    const items = await readCourses();
+    res.json(items.reverse());
+  } catch (error) {
+    console.error("Failed reading course store:", error);
+    res.status(500).json({ error: "Could not load courses." });
+  }
+});
+
+app.post("/api/courses", async (req, res) => {
+  const errors = validateCourse(req.body);
+  if (errors.length) return res.status(400).json({ error: errors.join(" ") });
+
+  try {
+    const items = await readCourses();
+    const title = String(req.body.title).trim();
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    if (items.some((item) => item.slug === slug)) {
+      return res.status(409).json({ error: "A course with this title already exists." });
+    }
+    const course = {
+      id: `course-${Date.now()}`,
+      title,
+      slug,
+      description: String(req.body.description).trim(),
+      coverImage: String(req.body.coverImage || ""),
+      price: Number(req.body.price),
+      currency: String(req.body.currency || "usd").toLowerCase(),
+      category: String(req.body.category || "General").trim(),
+      level: req.body.level,
+      durationHours: Number(req.body.durationHours || 0),
+      featured: Boolean(req.body.featured),
+      published: Boolean(req.body.published),
+      stripePriceId: String(req.body.stripePriceId || ""),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    items.push(course);
+    await writeCourses(items);
+    res.status(201).json(course);
+  } catch (error) {
+    console.error("Failed creating course:", error);
+    res.status(500).json({ error: "Could not create the course." });
+  }
+});
+
+app.put("/api/courses/:id", async (req, res) => {
+  const errors = validateCourse(req.body, true);
+  if (errors.length) return res.status(400).json({ error: errors.join(" ") });
+
+  try {
+    const items = await readCourses();
+    const index = items.findIndex((item) => String(item.id) === String(req.params.id));
+    if (index === -1) return res.status(404).json({ error: "Course not found." });
+    const updated = { ...items[index], ...req.body, updatedAt: new Date().toISOString() };
+    if (typeof updated.price === "string") updated.price = Number(updated.price);
+    if (typeof updated.durationHours === "string") updated.durationHours = Number(updated.durationHours);
+    items[index] = updated;
+    await writeCourses(items);
+    res.json(updated);
+  } catch (error) {
+    console.error("Failed updating course:", error);
+    res.status(500).json({ error: "Could not update the course." });
+  }
+});
+
+app.delete("/api/courses/:id", async (req, res) => {
+  try {
+    const items = await readCourses();
+    const filtered = items.filter((item) => String(item.id) !== String(req.params.id));
+    if (filtered.length === items.length) return res.status(404).json({ error: "Course not found." });
+    await writeCourses(filtered);
+    res.status(204).end();
+  } catch (error) {
+    console.error("Failed deleting course:", error);
+    res.status(500).json({ error: "Could not delete the course." });
+  }
+});
+

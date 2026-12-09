@@ -28,11 +28,8 @@ export default function Footer() {
             <Link to="/about" className="text-xs font-mono text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white">
               About
             </Link>
-            <Link to="/projects" className="text-xs font-mono text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white">
-              Projects
-            </Link>
-            <Link to="/blog" className="text-xs font-mono text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white">
-              Blog
+            <Link to="/courses" className="text-xs font-mono text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white">
+              Courses
             </Link>
             <Link to="/contact" className="text-xs font-mono text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white">
               Contact

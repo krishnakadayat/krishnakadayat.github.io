@@ -11,6 +11,8 @@ export default function Admin() {
   const [errorCode, setErrorCode] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
+  const accentButton = "bg-[#8f1d24] hover:bg-[#a52830] text-white shadow-[0_16px_35px_rgba(143,29,36,0.28)]";
+
   // Parse active auth state
   const isAuthenticated = !!user || isDemoUser;
 
@@ -41,9 +43,9 @@ export default function Admin() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-zinc-50/40 dark:bg-zinc-950 flex items-center justify-center">
-        <span className="flex items-center space-x-2 text-xs font-mono text-zinc-400">
-          <span className="animate-spin h-4 w-4 border-2 border-zinc-500 border-t-transparent rounded-full" />
+      <div className="min-h-screen bg-transparent flex items-center justify-center">
+        <span className="flex items-center space-x-2 text-xs font-mono text-slate-500 dark:text-slate-400">
+          <span className="animate-spin h-4 w-4 border-2 border-blue-500 border-t-transparent rounded-full" />
           <span>Syncing administrative credential records...</span>
         </span>
       </div>
@@ -56,38 +58,34 @@ export default function Admin() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50/40 dark:bg-zinc-950 flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8 bg-white dark:bg-zinc-900 border border-zinc-200/60 dark:border-zinc-800/60 rounded-xl p-8 shadow-sm">
-        
-        <div>
-          {/* Logo */}
-          <div className="flex items-center justify-center space-x-2 text-zinc-900 dark:text-zinc-50 font-mono font-bold tracking-wider mb-6">
-            <Terminal size={22} className="text-zinc-500" />
+    <div className="min-h-screen bg-[#17090b] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-md w-full rounded-2xl border border-[#4a171b] bg-[#241113]/95 p-8 shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
+        <div className="mb-8 text-center">
+          <div className="flex items-center justify-center space-x-2 text-slate-900 dark:text-white font-mono font-bold tracking-wider mb-4">
+            <Terminal size={22} className="text-blue-600 dark:text-blue-400" />
             <span className="text-lg">ADMIN CORE TERMINAL</span>
           </div>
-          
-          <h2 className="text-center text-xl font-extrabold tracking-tight text-zinc-900 dark:text-white">
+
+          <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
             Administrative Access Link
           </h2>
-          <p className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
-            Sign in using Firebase Auth, or launch the Live Preview bypass demo.
+          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+            Secure portal for content and portfolio updates.
           </p>
         </div>
 
         {errorCode && (
-          <div className="p-3.5 bg-red-50 dark:bg-zinc-950 border border-red-200/50 dark:border-red-900/40 rounded-lg flex items-start space-x-2 text-xs text-red-600 dark:text-red-400">
+          <div className="mb-6 p-3.5 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 rounded-xl flex items-start space-x-2 text-xs text-red-600 dark:text-red-400">
             <AlertCircle size={15} className="mt-0.5 flex-shrink-0" />
             <span>{errorCode}</span>
           </div>
         )}
 
-        {/* Credentials Form */}
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
+        <form className="space-y-6" onSubmit={handleSubmit}>
           <div className="space-y-4">
-            
             <div className="space-y-1.5">
-              <label htmlFor="email-address" className="text-xs font-mono text-zinc-400">
-                Username or Email Address
+              <label htmlFor="email-address" className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                Username
               </label>
               <input
                 id="email-address"
@@ -96,14 +94,14 @@ export default function Admin() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="krishna or administrator@example.com"
-                className="appearance-none relative block w-full px-3.5 py-2.5 border border-gray-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 placeholder-zinc-400 text-zinc-900 dark:text-white rounded-lg text-sm focus:outline-none focus:border-zinc-500 transition-colors"
+                placeholder="krishna"
+                className="appearance-none relative block w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 placeholder-slate-400 text-slate-900 dark:text-white rounded-xl text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 dark:focus:ring-blue-900/50 transition-all"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="password-credentials" className="text-xs font-mono text-zinc-400">
-                Security Password Phrase
+              <label htmlFor="password-credentials" className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                Password
               </label>
               <input
                 id="password-credentials"
@@ -113,22 +111,20 @@ export default function Admin() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="appearance-none relative block w-full px-3.5 py-2.5 border border-gray-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 placeholder-zinc-400 text-zinc-900 dark:text-white rounded-lg text-sm focus:outline-none focus:border-zinc-500 transition-colors"
+                className="appearance-none relative block w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 placeholder-slate-400 text-slate-900 dark:text-white rounded-xl text-sm focus:outline-none focus:border-red-500 focus:ring-2 focus:ring-red-200 dark:focus:ring-red-900/40 transition-all"
               />
             </div>
-
           </div>
 
           <button
             type="submit"
             disabled={loggingIn}
-            className="w-full inline-flex items-center justify-center space-x-1.5 px-4 py-2.5 border border-transparent text-sm font-mono font-medium rounded-lg text-white bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-100 transition-all cursor-pointer disabled:opacity-50"
+            className={`w-full inline-flex items-center justify-center space-x-2 px-4 py-2.5 border border-transparent text-sm font-mono font-medium rounded-xl transition-all cursor-pointer disabled:opacity-50 ${accentButton}`}
           >
-            <Lock size={13} />
+            <Lock size={14} />
             <span>{loggingIn ? "Verifying Keys..." : "Access Administrative Link"}</span>
           </button>
         </form>
-
       </div>
     </div>
   );

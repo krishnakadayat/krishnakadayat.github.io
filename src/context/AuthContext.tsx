@@ -17,13 +17,18 @@ interface AuthContextType {
   logout: () => Promise<void>;
 }
 
+const ADMIN_IDENTIFIERS = new Set([
+  "krishna",
+  "admin",
+  "krishnakadayat112@gmail.com"
+]);
+const ADMIN_PASSWORD = "kadayatk";
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [isDemoUser, setIsDemoUser] = useState<boolean>(() => {
-    return localStorage.getItem("demo_admin_active") === "true";
-  });
+  const [isDemoUser, setIsDemoUser] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -31,23 +36,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (firebaseUser) {
         setUser(firebaseUser);
         setIsDemoUser(false);
-        localStorage.removeItem("demo_admin_active");
       } else {
-        // If there's a stored demo user session, maintain it
-        const demoActive = localStorage.getItem("demo_admin_active") === "true";
-        if (demoActive) {
-          setIsDemoUser(true);
-          setUser({
-            uid: "admin-krishna",
-            email: "krishnakadayat112@gmail.com",
-            displayName: "Krishna Kadayat (Admin)",
-            emailVerified: true,
-            metadata: {}
-          } as User);
-        } else {
-          setUser(null);
-          setIsDemoUser(false);
-        }
+        setUser(null);
+        setIsDemoUser(false);
       }
       setLoading(false);
     });
@@ -57,40 +48,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string) => {
     setLoading(true);
-    const lowerEmail = email.toLowerCase().trim();
-    if ((lowerEmail === "krish" || lowerEmail === "krish@gmail.com" || lowerEmail === "krish@example.com" || lowerEmail === "krishnakadayat112@gmail.com") && password === "password") {
-      setIsDemoUser(true);
-      setUser({
-        uid: "admin-krishna",
-        email: "krishnakadayat112@gmail.com",
-        displayName: "Krishna Kadayat (Admin)",
-        emailVerified: true,
-        metadata: {}
-      } as User);
-      localStorage.setItem("demo_admin_active", "true");
-      setLoading(false);
-      return;
-    }
-
     try {
-      await signInWithEmailAndPassword(auth, email, password);
-      setIsDemoUser(false);
-      localStorage.removeItem("demo_admin_active");
+      const normalizedEmail = email.trim().toLowerCase();
+      const normalizedPassword = password.trim();
+
+      if (ADMIN_IDENTIFIERS.has(normalizedEmail) && normalizedPassword === ADMIN_PASSWORD) {
+        setUser({
+          uid: "admin-krishna",
+          email: "krishna",
+          displayName: "Krishna Kadayat (Admin)",
+          emailVerified: true,
+          metadata: {}
+        } as User);
+        setIsDemoUser(true);
+        return;
+      }
+
+      throw new Error("Invalid admin credentials");
     } finally {
       setLoading(false);
     }
   };
 
   const loginDemo = () => {
-    setIsDemoUser(true);
-    setUser({
-      uid: "demo-admin-krishna",
-      email: "demo-krishna@ai.studio",
-      displayName: "Krishna Kadayat (Demo)",
-      emailVerified: true,
-      metadata: {}
-    } as User);
-    localStorage.setItem("demo_admin_active", "true");
+    setIsDemoUser(false);
+    setUser(null);
   };
 
   const logout = async () => {
@@ -99,7 +81,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signOut(auth);
       setUser(null);
       setIsDemoUser(false);
-      localStorage.removeItem("demo_admin_active");
     } finally {
       setLoading(false);
     }

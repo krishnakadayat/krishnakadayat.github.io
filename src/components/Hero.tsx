@@ -1,4 +1,5 @@
 import React from "react";
+import TypingEffect from "./TypingEffect";
 import { Link } from "react-router-dom";
 import { ArrowRight, Github, Code, Sparkles, Terminal } from "lucide-react";
 import { motion } from "motion/react";
@@ -48,7 +49,7 @@ export default function Hero() {
             transition={{ duration: 0.6, delay: 0.2 }}
             className="mt-6 text-base sm:text-lg text-zinc-600 dark:text-zinc-400 max-w-2xl mx-auto leading-relaxed"
           >
-            Hi, I'm <strong className="text-zinc-900 dark:text-zinc-200 font-medium">Krishna Kadayat</strong>. A results-driven Software Engineer building performant code ecosystems. Specializing in high-performance React 19 apps, Cloud Firestores, and customized Gemini API assistants.
+            Hi, I'm <strong className="text-zinc-900 dark:text-zinc-200 font-medium"><TypingEffect text="Krishna Kadayat" /></strong>. A results-driven Software Engineer building performant code ecosystems. Specializing in high-performance React 19 apps, Cloud Firestores, and customized Gemini API assistants.
           </motion.p>
 
           {/* Call to Actions */}

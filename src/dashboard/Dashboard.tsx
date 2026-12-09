@@ -14,23 +14,43 @@ import {
   getGalleryItems, addGalleryItem, deleteGalleryItem
 } from "../services/extraService";
 import { Project, Blog, Message, Certificate, GalleryItem } from "../types";
+import { Course } from "../types";
+import { getCourses, addCourse, updateCourse, deleteCourse } from "../services/courseService";
 import { 
   LayoutDashboard, Server, BookOpen, MessageSquare, 
   Award, Image, LogOut, Plus, Sparkles, Trash2, 
   Check, Eye, Terminal, Star, ExternalLink, Calendar,
-  Activity, ArrowDown, ChevronRight, BarChart3, HelpCircle
+  Activity, ArrowDown, ChevronRight, BarChart3, HelpCircle,
+  GraduationCap, DollarSign, Users, TrendingUp, Search, Bell
 } from "lucide-react";
 
 export default function Dashboard() {
   const { user, logout, isDemoUser } = useAuth();
   
   // Dashboard state variables
-  const [activeTab, setActiveTab] = useState<"overview" | "projects" | "blogs" | "messages" | "certs" | "gallery">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "courses" | "projects" | "blogs" | "messages" | "gallery">("overview");
   const [projects, setProjects] = useState<Project[]>([]);
   const [blogs, setBlogs] = useState<Blog[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [certs, setCerts] = useState<Certificate[]>([]);
   const [gallery, setGallery] = useState<GalleryItem[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [showCourseModal, setShowCourseModal] = useState(false);
+  const [editingCourse, setEditingCourse] = useState<Course | null>(null);
+  const [courseError, setCourseError] = useState("");
+  const [courseForm, setCourseForm] = useState({
+    title: "",
+    description: "",
+    coverImage: "",
+    price: "0",
+    currency: "usd",
+    category: "Development",
+    level: "Beginner" as Course["level"],
+    durationHours: "0",
+    featured: false,
+    published: false,
+    stripePriceId: ""
+  });
   
   // Load trackers
   const [loading, setLoading] = useState(true);
@@ -79,18 +99,20 @@ export default function Dashboard() {
   const refreshData = async () => {
     setLoading(true);
     try {
-      const [allProjs, allBlogs, allMsgs, allCerts, allGallery] = await Promise.all([
+      const [allProjs, allBlogs, allMsgs, allCerts, allGallery, allCourses] = await Promise.all([
         getProjects(),
         getBlogs(),
         getMessages(),
         getCertificates(),
-        getGalleryItems()
+        getGalleryItems(),
+        getCourses()
       ]);
       setProjects(allProjs);
       setBlogs(allBlogs);
       setMessages(allMsgs);
       setCerts(allCerts);
       setGallery(allGallery);
+      setCourses(allCourses);
     } catch (e) {
       console.error("Failed loading dashboard assets:", e);
     } finally {
@@ -306,23 +328,75 @@ export default function Dashboard() {
     refreshData();
   };
 
+  const handleCourseSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCourseError("");
+    const payload = {
+      title: courseForm.title.trim(),
+      description: courseForm.description.trim(),
+      coverImage: courseForm.coverImage.trim(),
+      price: Number(courseForm.price),
+      currency: courseForm.currency.trim().toLowerCase(),
+      category: courseForm.category.trim(),
+      level: courseForm.level,
+      durationHours: Number(courseForm.durationHours),
+      featured: courseForm.featured,
+      published: courseForm.published,
+      stripePriceId: courseForm.stripePriceId.trim()
+    };
+
+    try {
+      if (editingCourse?.id) {
+        await updateCourse(editingCourse.id, payload);
+      } else {
+        await addCourse({ ...payload, slug: "" });
+      }
+      setShowCourseModal(false);
+      setEditingCourse(null);
+      setCourseForm({
+        title: "", description: "", coverImage: "", price: "0", currency: "usd",
+        category: "Development", level: "Beginner", durationHours: "0",
+        featured: false, published: false, stripePriceId: ""
+      });
+      await refreshData();
+    } catch (error: any) {
+      setCourseError(error.message || "Could not save the course.");
+    }
+  };
+
+  const handleCourseDelete = async (id: string) => {
+    if (!confirm("Delete this course permanently?")) return;
+    setCourseError("");
+    try {
+      await deleteCourse(id);
+      await refreshData();
+    } catch (error: any) {
+      setCourseError(error.message || "Could not delete the course.");
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 font-sans flex flex-col md:flex-row">
+    <div className="min-h-screen bg-[#14090a] text-[#f7eeee] font-sans flex flex-col md:flex-row">
       
       {/* SIDEBAR NAVIGATION Panel */}
-      <aside className="w-full md:w-64 bg-zinc-900 border-r border-zinc-800 p-6 flex flex-col justify-between flex-shrink-0">
+      <aside className="w-full md:w-64 bg-[#1d0d0f] border-r border-[#3b171a] p-6 flex flex-col justify-between flex-shrink-0">
         <div>
           {/* Logo */}
-          <div className="flex items-center space-x-2 font-mono font-bold tracking-wider text-sm text-white mb-8 border-b border-zinc-800 pb-4">
-            <Terminal size={16} className="text-zinc-400" />
-            <span>CENTRAL SYSTEM CORE</span>
+          <div className="flex items-center space-x-3 font-bold tracking-tight text-white mb-8 border-b border-[#3b171a] pb-5">
+            <div className="h-9 w-9 rounded-xl bg-[#8f1d24] flex items-center justify-center shadow-[0_8px_24px_rgba(143,29,36,0.35)]">
+              <GraduationCap size={19} />
+            </div>
+            <div>
+              <span className="block text-sm">Course Admin</span>
+              <span className="block text-[10px] text-[#bda7a8] font-normal mt-0.5">Krishna Academy</span>
+            </div>
           </div>
 
           <nav className="space-y-1.5 font-mono text-xs">
             <button
               onClick={() => setActiveTab("overview")}
               className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
-                activeTab === "overview" ? "bg-white text-zinc-950 font-bold" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                activeTab === "overview" ? "bg-[#8f1d24] text-white font-semibold shadow-[0_8px_20px_rgba(143,29,36,0.25)]" : "text-[#bda7a8] hover:bg-[#2c1315] hover:text-white"
               }`}
             >
               <LayoutDashboard size={14} />
@@ -330,29 +404,19 @@ export default function Dashboard() {
             </button>
 
             <button
-              onClick={() => setActiveTab("projects")}
+              onClick={() => setActiveTab("courses")}
               className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
-                activeTab === "projects" ? "bg-white text-zinc-950 font-bold" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                activeTab === "courses" ? "bg-[#8f1d24] text-white font-semibold" : "text-[#bda7a8] hover:bg-[#2c1315] hover:text-white"
               }`}
             >
-              <Server size={14} />
-              <span>Projects ({projects.length})</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("blogs")}
-              className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
-                activeTab === "blogs" ? "bg-white text-zinc-950 font-bold" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
-              }`}
-            >
-              <BookOpen size={14} />
-              <span>Blog CMS ({blogs.length})</span>
+              <GraduationCap size={14} />
+              <span>Courses ({courses.length})</span>
             </button>
 
             <button
               onClick={() => setActiveTab("messages")}
               className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
-                activeTab === "messages" ? "bg-white text-zinc-950 font-bold" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                activeTab === "messages" ? "bg-[#8f1d24] text-white font-semibold" : "text-[#bda7a8] hover:bg-[#2c1315] hover:text-white"
               }`}
             >
               <MessageSquare size={14} />
@@ -360,19 +424,9 @@ export default function Dashboard() {
             </button>
 
             <button
-              onClick={() => setActiveTab("certs")}
-              className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
-                activeTab === "certs" ? "bg-white text-zinc-950 font-bold" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
-              }`}
-            >
-              <Award size={14} />
-              <span>Credentials</span>
-            </button>
-
-            <button
               onClick={() => setActiveTab("gallery")}
               className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
-                activeTab === "gallery" ? "bg-white text-zinc-950 font-bold" : "text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                activeTab === "gallery" ? "bg-[#8f1d24] text-white font-semibold" : "text-[#bda7a8] hover:bg-[#2c1315] hover:text-white"
               }`}
             >
               <Image size={14} />
@@ -382,7 +436,7 @@ export default function Dashboard() {
         </div>
 
         {/* User Info / Logout Button */}
-        <div className="pt-6 border-t border-zinc-850 mt-8">
+        <div className="pt-6 border-t border-[#3b171a] mt-8">
           <div className="flex items-center space-x-2 text-xs font-mono text-zinc-400 mb-4">
             <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
             <span className="truncate">{user?.email || "Demo Admin Session"}</span>
@@ -399,7 +453,7 @@ export default function Dashboard() {
       </aside>
 
       {/* WORKSPACE AREA */}
-      <main className="flex-grow p-6 sm:p-10 overflow-y-auto max-w-6xl mx-auto w-full">
+      <main className="flex-grow p-6 sm:p-8 lg:p-10 overflow-y-auto max-w-[1180px] mx-auto w-full bg-[#14090a]">
         
         {loading ? (
           <div className="flex items-center justify-center h-96">
@@ -412,66 +466,204 @@ export default function Dashboard() {
           <>
             {/* 1. OVERVIEW Tab Screen */}
             {activeTab === "overview" && (
-              <div className="space-y-8">
-                <div>
-                  <span className="font-mono text-xs text-zinc-500 block uppercase">Workspace Statistics</span>
-                  <h1 className="text-2xl font-bold tracking-tight text-white mt-1">
-                    System Hub Dashboard
-                  </h1>
-                </div>
-
-                {/* Scorecards mini grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
-                  <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg flex flex-col justify-between">
-                    <span className="font-mono text-[10px] text-zinc-400 uppercase">Coded Projects</span>
-                    <strong className="text-xl font-bold block mt-3">{projects.length}</strong>
+              <div className="space-y-7">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-xs text-[#bda7a8]">Monday, 10 December</p>
+                    <h1 className="text-3xl font-bold tracking-tight text-white mt-1">Good morning, Krishna</h1>
                   </div>
-                  <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg flex flex-col justify-between">
-                    <span className="font-mono text-[10px] text-zinc-400 uppercase">Blog Publications</span>
-                    <strong className="text-xl font-bold block mt-3">{blogs.length}</strong>
-                  </div>
-                  <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg flex flex-col justify-between">
-                    <span className="font-mono text-[10px] text-zinc-400 uppercase">Client Inquiries</span>
-                    <strong className="text-xl font-bold block mt-3 text-zinc-100">{messages.length}</strong>
-                  </div>
-                  <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg flex flex-col justify-between">
-                    <span className="font-mono text-[10px] text-zinc-400 uppercase">Dynamic Assets</span>
-                    <strong className="text-xl font-bold block mt-3">{gallery.length} img</strong>
+                  <div className="flex items-center gap-3">
+                    <div className="relative hidden sm:block">
+                      <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#a98e90]" />
+                      <input aria-label="Search dashboard" placeholder="Search anything" className="w-56 rounded-xl border border-[#452022] bg-[#211011] py-2.5 pl-9 pr-3 text-xs text-white placeholder:text-[#80696a] outline-none focus:border-[#8f1d24]" />
+                    </div>
+                    <button aria-label="Notifications" className="relative h-10 w-10 rounded-xl border border-[#452022] bg-[#211011] text-[#d0bebe] flex items-center justify-center">
+                      <Bell size={17} />
+                      <span className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[#d84b55]" />
+                    </button>
                   </div>
                 </div>
 
-                {/* Live Gemini AI summaries analyst */}
-                <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 relative">
-                  <div className="absolute top-4 right-4 text-[10px] font-mono text-zinc-500 flex items-center space-x-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                    <span>Gemini 2.5 Flash</span>
-                  </div>
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+                  {[
+                    { label: "Total revenue", value: `$${courses.reduce((sum, course) => sum + Number(course.price || 0), 0).toLocaleString()}`, icon: DollarSign, change: "+12.5%" },
+                    { label: "Total students", value: "1,240", icon: Users, change: "+8.2%" },
+                    { label: "Active courses", value: String(courses.filter(course => course.published).length), icon: BookOpen, change: "+3 this month" },
+                    { label: "Blog articles", value: String(blogs.length), icon: BarChart3, change: "Published" }
+                  ].map((stat) => (
+                    <div key={stat.label} className="rounded-2xl border border-[#402022] bg-[#211011] p-5 shadow-[0_16px_40px_rgba(0,0,0,0.12)]">
+                      <div className="flex items-start justify-between">
+                        <div className="h-9 w-9 rounded-xl bg-[#351619] text-[#d7a0a4] flex items-center justify-center">
+                          <stat.icon size={17} />
+                        </div>
+                        <span className="rounded-full bg-[#17322a] px-2 py-1 text-[9px] font-semibold text-[#77c2a4]">{stat.change}</span>
+                      </div>
+                      <p className="mt-5 text-xs text-[#bda7a8]">{stat.label}</p>
+                      <strong className="mt-1 block text-2xl text-white">{stat.value}</strong>
+                    </div>
+                  ))}
+                </div>
 
-                  <h3 className="font-mono text-sm font-bold text-white mb-2 flex items-center space-x-1.5">
-                    <Sparkles size={16} className="text-zinc-400 animate-bounce" />
-                    <span>Gemini AI Business Analyst</span>
-                  </h3>
-                  
-                  <p className="text-xs text-zinc-400 leading-relaxed mb-6 max-w-xl">
-                    Generate immediate strategic insight reports summarizing client inquiry subject matter and actionable proposal next-steps.
-                  </p>
-
-                  <button
-                    onClick={runGeminiAnalytics}
-                    disabled={aiLoading}
-                    className="inline-flex items-center space-x-1.5 px-4 py-2 border border-zinc-700 bg-zinc-950 hover:bg-zinc-850 rounded-lg text-xs font-mono font-semibold text-white cursor-pointer disabled:opacity-40"
-                  >
-                    <span>{aiLoading ? "Synthesizing dynamic reports..." : "Perform AI Analytics Sweep"}</span>
-                  </button>
-
-                  {aiReport && (
-                    <div className="mt-6 p-4 bg-zinc-950 border border-zinc-800 rounded-lg text-xs font-mono leading-relaxed text-zinc-300">
-                      {aiReport.split("\n").map((line, idx) => (
-                        <p key={idx} className="mb-2">{line}</p>
+                <div className="grid grid-cols-1 xl:grid-cols-[1.7fr_1fr] gap-5">
+                  <div className="rounded-2xl border border-[#402022] bg-[#211011] p-5">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h2 className="text-sm font-semibold text-white">Course sales</h2>
+                        <p className="mt-1 text-[11px] text-[#a98e90]">Revenue performance</p>
+                      </div>
+                      <button className="rounded-lg border border-[#452022] px-3 py-2 text-[10px] text-[#cbb5b6]">Last 7 days</button>
+                    </div>
+                    <div className="mt-8 flex h-44 items-end gap-3 border-b border-[#402022] px-2">
+                      {[35, 58, 46, 72, 62, 88, 78].map((height, index) => (
+                        <div key={index} className="group flex h-full flex-1 items-end">
+                          <div className="w-full rounded-t-md bg-gradient-to-t from-[#68171d] to-[#bd424a] transition-all group-hover:brightness-125" style={{ height: `${height}%` }} />
+                        </div>
                       ))}
                     </div>
-                  )}
+                    <div className="mt-3 flex justify-between text-[9px] text-[#80696a]">
+                      {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(day => <span key={day}>{day}</span>)}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-[#402022] bg-[#211011] p-5">
+                    <h2 className="text-sm font-semibold text-white">Top courses</h2>
+                    <div className="mt-5 space-y-4">
+                      {(courses.length ? courses.slice(0, 4) : [
+                        { id: "1", title: "Complete React Bootcamp", price: 89, category: "Development" },
+                        { id: "2", title: "Modern UI Engineering", price: 64, category: "Design" }
+                      ]).map((course, index) => (
+                        <div key={course.id} className="flex items-center gap-3">
+                          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#9a2931] to-[#421418] text-[11px] font-bold text-white flex items-center justify-center">
+                            {String(index + 1).padStart(2, "0")}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-semibold text-white">{course.title}</p>
+                            <p className="mt-1 text-[10px] text-[#a98e90]">{course.category}</p>
+                          </div>
+                          <strong className="text-xs text-[#e0cfd0]">${Number(course.price).toFixed(0)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
+
+                <div className="rounded-2xl border border-[#402022] bg-[#211011] p-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-sm font-semibold text-white">Recent activity</h2>
+                      <p className="mt-1 text-[11px] text-[#a98e90]">Messages and platform updates</p>
+                    </div>
+                    <button onClick={() => setActiveTab("messages")} className="text-[10px] font-semibold text-[#d58b90]">View inbox</button>
+                  </div>
+                  <div className="mt-4 divide-y divide-[#352022]">
+                    {messages.slice(0, 4).map((message) => (
+                      <div key={message.id} className="flex items-center gap-3 py-3">
+                        <div className="h-8 w-8 rounded-full bg-[#3a1719] text-[10px] font-bold text-[#dcb4b6] flex items-center justify-center">
+                          {message.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs text-white">{message.name}</p>
+                          <p className="mt-0.5 truncate text-[10px] text-[#a98e90]">{message.subject}</p>
+                        </div>
+                        <span className={`h-2 w-2 rounded-full ${message.read ? "bg-[#5f4b4c]" : "bg-[#d84b55]"}`} />
+                      </div>
+                    ))}
+                    {messages.length === 0 && (
+                      <p className="py-6 text-center text-xs text-[#80696a]">No recent inquiries</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === "courses" && (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-mono font-bold uppercase text-white">Course Catalog</h2>
+                    <p className="text-xs text-zinc-500">Create, publish, price, and manage courses.</p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setEditingCourse(null);
+                      setCourseError("");
+                      setCourseForm({
+                        title: "", description: "", coverImage: "", price: "0", currency: "usd",
+                        category: "Development", level: "Beginner", durationHours: "0",
+                        featured: false, published: false, stripePriceId: ""
+                      });
+                      setShowCourseModal(true);
+                    }}
+                    className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-white text-zinc-950 hover:bg-zinc-200 rounded-lg text-xs font-mono font-bold"
+                  >
+                    <Plus size={14} />
+                    <span>Add Course</span>
+                  </button>
+                </div>
+
+                {courseError && (
+                  <div className="rounded-lg border border-red-900/50 bg-red-950/20 px-4 py-3 text-xs text-red-400">
+                    {courseError}
+                  </div>
+                )}
+
+                {courses.length === 0 ? (
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900 py-16 text-center">
+                    <GraduationCap size={28} className="mx-auto mb-3 text-zinc-600" />
+                    <p className="font-mono text-xs text-zinc-500">No courses registered yet.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {courses.map((course) => (
+                      <div key={course.id} className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-mono text-[9px] text-zinc-500 uppercase">{course.category} / {course.level}</p>
+                            <h3 className="mt-2 font-bold text-white">{course.title}</h3>
+                          </div>
+                          <span className={`rounded px-2 py-1 text-[9px] font-mono ${course.published ? "bg-emerald-950/40 text-emerald-400" : "bg-zinc-800 text-zinc-400"}`}>
+                            {course.published ? "PUBLISHED" : "DRAFT"}
+                          </span>
+                        </div>
+                        <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-zinc-400">{course.description}</p>
+                        <div className="mt-4 flex items-center justify-between border-t border-zinc-800 pt-4">
+                          <strong className="text-sm text-white">{course.currency.toUpperCase()} {Number(course.price).toFixed(2)}</strong>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => {
+                                setEditingCourse(course);
+                                setCourseError("");
+                                setCourseForm({
+                                  title: course.title,
+                                  description: course.description,
+                                  coverImage: course.coverImage || "",
+                                  price: String(course.price),
+                                  currency: course.currency,
+                                  category: course.category,
+                                  level: course.level,
+                                  durationHours: String(course.durationHours),
+                                  featured: course.featured,
+                                  published: course.published,
+                                  stripePriceId: course.stripePriceId || ""
+                                });
+                                setShowCourseModal(true);
+                              }}
+                              className="rounded bg-zinc-800 px-2.5 py-1.5 text-[10px] font-mono text-zinc-300 hover:bg-zinc-700"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => course.id && handleCourseDelete(course.id)}
+                              className="rounded bg-red-950/30 px-2.5 py-1.5 text-[10px] font-mono text-red-400 hover:bg-red-900/30"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -662,46 +854,6 @@ export default function Dashboard() {
               </div>
             )}
 
-            {/* 5. ACHIEVEMENTS & CREDENTIALS VIEW */}
-            {activeTab === "certs" && (
-              <div className="space-y-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-lg font-mono font-bold uppercase text-white">Certificates & Credentials</h2>
-                    <p className="text-xs text-zinc-500">Organize and publish verified external cloud certificates.</p>
-                  </div>
-                  <button
-                    onClick={() => setShowCertModal(true)}
-                    className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-white text-zinc-950 hover:bg-zinc-200 rounded-lg text-xs font-mono font-bold cursor-pointer"
-                  >
-                    <Plus size={14} />
-                    <span>Add Certificate</span>
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {certs.map(c => (
-                    <div key={c.id} className="bg-zinc-900 border border-zinc-800 p-4 rounded-lg flex items-start justify-between">
-                      <div className="flex items-start space-x-3">
-                        <img src={c.image} className="w-12 h-12 rounded object-cover" />
-                        <div>
-                          <h4 className="font-bold text-white text-xs">{c.title}</h4>
-                          <span className="font-mono text-[9px] text-zinc-500 mt-1 block">{c.issuer} ({c.issueDate})</span>
-                        </div>
-                      </div>
-                      
-                      <button
-                        onClick={() => c.id && handleCertDelete(c.id)}
-                        className="p-1 text-red-400 hover:text-red-300"
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
             {/* 6. SYSTEM GALLERY MEDIA Tab VIEW */}
             {activeTab === "gallery" && (
               <div className="space-y-6">
@@ -779,6 +931,87 @@ export default function Dashboard() {
         )}
 
       </main>
+
+      {showCourseModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-6 sm:p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto space-y-4">
+            <div className="flex justify-between items-center pb-4 border-b border-zinc-800">
+              <h3 className="font-mono font-bold text-sm text-white uppercase">
+                {editingCourse ? "Edit Course" : "Add Course"}
+              </h3>
+              <button type="button" onClick={() => setShowCourseModal(false)} className="text-zinc-500 hover:text-white font-mono text-sm">CLOSE</button>
+            </div>
+
+            {courseError && (
+              <div className="rounded-lg border border-red-900/50 bg-red-950/20 px-4 py-3 text-xs text-red-400">
+                {courseError}
+              </div>
+            )}
+
+            <form onSubmit={handleCourseSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-[10px] font-mono text-zinc-400">Course Title *</label>
+                  <input required minLength={3} value={courseForm.title} onChange={(e) => setCourseForm((v) => ({ ...v, title: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none" placeholder="Complete React Development Course" />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-[10px] font-mono text-zinc-400">Description *</label>
+                  <textarea required minLength={20} rows={4} value={courseForm.description} onChange={(e) => setCourseForm((v) => ({ ...v, description: e.target.value }))} className="w-full resize-none rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none" placeholder="Describe what students will learn..." />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-zinc-400">Category</label>
+                  <input value={courseForm.category} onChange={(e) => setCourseForm((v) => ({ ...v, category: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-zinc-400">Level</label>
+                  <select value={courseForm.level} onChange={(e) => setCourseForm((v) => ({ ...v, level: e.target.value as Course["level"] }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none">
+                    <option>Beginner</option>
+                    <option>Intermediate</option>
+                    <option>Advanced</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-zinc-400">Price</label>
+                  <input type="number" required min="0" step="0.01" value={courseForm.price} onChange={(e) => setCourseForm((v) => ({ ...v, price: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-zinc-400">Currency</label>
+                  <select value={courseForm.currency} onChange={(e) => setCourseForm((v) => ({ ...v, currency: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none">
+                    <option value="usd">USD</option>
+                    <option value="npr">NPR</option>
+                    <option value="eur">EUR</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-zinc-400">Duration (hours)</label>
+                  <input type="number" required min="0" step="0.5" value={courseForm.durationHours} onChange={(e) => setCourseForm((v) => ({ ...v, durationHours: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-mono text-zinc-400">Stripe Price ID</label>
+                  <input value={courseForm.stripePriceId} onChange={(e) => setCourseForm((v) => ({ ...v, stripePriceId: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none" placeholder="price_..." />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-[10px] font-mono text-zinc-400">Cover Image URL</label>
+                  <input type="url" value={courseForm.coverImage} onChange={(e) => setCourseForm((v) => ({ ...v, coverImage: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none" placeholder="https://..." />
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-5 pt-2">
+                <label className="flex items-center gap-2 text-xs text-zinc-300">
+                  <input type="checkbox" checked={courseForm.featured} onChange={(e) => setCourseForm((v) => ({ ...v, featured: e.target.checked }))} />
+                  Featured
+                </label>
+                <label className="flex items-center gap-2 text-xs text-zinc-300">
+                  <input type="checkbox" checked={courseForm.published} onChange={(e) => setCourseForm((v) => ({ ...v, published: e.target.checked }))} />
+                  Published
+                </label>
+              </div>
+              <button type="submit" className="w-full py-2.5 bg-white text-zinc-950 font-mono text-xs font-bold rounded-lg hover:bg-zinc-200">
+                {editingCourse ? "Save Course" : "Create Course"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* --- ADD / EDIT PROJECT SPEC MODAL --- */}
       {showProjModal && (
