@@ -70,3 +70,8 @@ export interface Course {
   createdAt?: string;
   updatedAt?: string;
 }
+
+export interface StudentEnrollment {
+  course: Course;
+  enrolledAt: string;
+}

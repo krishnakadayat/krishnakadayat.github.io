@@ -1,22 +1,70 @@
 import React, { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { getCourses } from "../services/courseService";
+import { createCourseCheckout, enrollInFreeCourse, getStudentEnrollments } from "../services/enrollmentService";
+import { useAuth } from "../context/AuthContext";
 import { Course } from "../types";
-import { AlertCircle, Search, SlidersHorizontal, Terminal } from "lucide-react";
+import { AlertCircle, Search } from "lucide-react";
 
 export default function Projects() {
   const [projects, setProjects] = useState<Course[]>([]);
   const [search, setSearch] = useState("");
   const [selectedTag, setSelectedTag] = useState("All");
   const [loading, setLoading] = useState(true);
+  const [enrolledIds, setEnrolledIds] = useState<Set<string>>(new Set());
+  const [checkoutCourseId, setCheckoutCourseId] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [catalogError, setCatalogError] = useState("");
+  const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     getCourses()
       .then(all => {
         setProjects(all.filter(course => course.published));
-        setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch((error: Error) => setCatalogError(error.message))
+      .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setEnrolledIds(new Set());
+      return;
+    }
+    getStudentEnrollments(user)
+      .then(items => setEnrolledIds(new Set(items.map(item => item.course.id).filter((id): id is string => !!id))))
+      .catch((error: Error) => setActionError(error.message));
+  }, [user]);
+
+  const handleEnroll = async (course: Course) => {
+    if (!user) {
+      navigate("/account?next=courses");
+      return;
+    }
+    if (!course.id) {
+      setActionError("This course is missing its catalog ID and cannot be enrolled in.");
+      return;
+    }
+    const courseId = course.id;
+
+    setCheckoutCourseId(courseId);
+    setActionError("");
+    try {
+      if (Number(course.price) === 0) {
+        await enrollInFreeCourse(user, courseId);
+        setEnrolledIds(current => new Set(current).add(courseId));
+      } else {
+        const session = await createCourseCheckout(user, courseId);
+        window.location.assign(session.url);
+      }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not enroll in this course.");
+    } finally {
+      setCheckoutCourseId("");
+    }
+  };
 
   // Compute all unique technology tags across all projects
   const allTags = ["All", ...Array.from(new Set(projects.map(p => p.category).filter(Boolean)))];
@@ -36,12 +84,12 @@ export default function Projects() {
         
         {/* Header Title */}
         <div className="border-b border-zinc-200/50 dark:border-zinc-800/40 pb-8 mb-12">
-          <span className="font-mono text-xs text-zinc-400 uppercase tracking-widest block mb-2">Academy Catalog</span>
+          <span className="font-mono text-xs text-zinc-400 uppercase tracking-widest block mb-2">Student Course Catalog</span>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-zinc-900 dark:text-white">
             Available Courses
           </h1>
           <p className="mt-2 text-xs sm:text-sm text-zinc-500 dark:text-zinc-400">
-            Practical, career-ready courses covering modern software engineering and AI.
+            Create an account, enroll in a course, and track your learning from your student portal.
           </p>
         </div>
 
@@ -52,7 +100,7 @@ export default function Projects() {
             <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
             <input
               type="text"
-              placeholder="Search project titles, specifications..."
+              placeholder="Search course titles and descriptions..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-white dark:bg-zinc-900 border border-gray-200 dark:border-gray-800 rounded-lg text-xs sm:text-sm focus:outline-none focus:border-zinc-500 text-zinc-900 dark:text-zinc-100"
@@ -78,17 +126,34 @@ export default function Projects() {
         </div>
 
         {/* Projects Grid */}
+        {actionError && (
+          <div role="alert" className="mb-6 flex items-start gap-2 rounded-xl border border-red-900/50 bg-red-950/20 p-4 text-sm text-red-400">
+            <AlertCircle size={16} className="mt-0.5 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+        )}
+
+        {location.search.includes("checkout=cancelled") && (
+          <p className="mb-6 rounded-xl border border-amber-900/50 bg-amber-950/20 p-4 text-sm text-amber-300">
+            Checkout was cancelled. No payment was made.
+          </p>
+        )}
+
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="bg-white dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-810 h-72 animate-pulse rounded-xl" />
             ))}
           </div>
+        ) : catalogError ? (
+          <div role="alert" className="mx-auto max-w-lg rounded-xl border border-red-900/50 bg-red-950/20 p-6 text-center text-sm text-red-400">
+            Could not load the course catalog: {catalogError}
+          </div>
         ) : filteredProjects.length === 0 ? (
           <div className="text-center py-16 bg-white dark:bg-zinc-900 border border-dashed border-zinc-200 dark:border-zinc-800 rounded-xl max-w-sm mx-auto">
             <AlertCircle size={24} className="mx-auto text-zinc-400 mb-3" />
             <span className="font-mono text-xs uppercase block text-zinc-400 mb-1">State: No matches</span>
-            <p className="text-xs text-zinc-500 px-4">No portfolio deliverables match your specific keyword filters or technology tag.</p>
+            <p className="text-xs text-zinc-500 px-4">No courses match your search or category selection.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -110,7 +175,19 @@ export default function Projects() {
                   <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-[#b99fa1]">{course.description}</p>
                   <div className="mt-5 flex items-center justify-between border-t border-[#3b171a] pt-4">
                     <strong className="text-lg text-[#efcfd1]">{course.currency.toUpperCase()} {Number(course.price).toFixed(2)}</strong>
-                    <button className="rounded-lg bg-[#25c873] px-4 py-2 text-xs font-bold text-[#07170f] hover:bg-[#42df91]">Enroll</button>
+                    {course.id && enrolledIds.has(course.id) ? (
+                      <Link to="/account" className="rounded-lg bg-[#25c873] px-4 py-2 text-xs font-bold text-[#07170f] hover:bg-[#42df91]">
+                        My Learning
+                      </Link>
+                    ) : (
+                      <button
+                        onClick={() => handleEnroll(course)}
+                        disabled={checkoutCourseId === course.id}
+                        className="rounded-lg bg-[#25c873] px-4 py-2 text-xs font-bold text-[#07170f] hover:bg-[#42df91] disabled:cursor-wait disabled:opacity-60"
+                      >
+                        {checkoutCourseId === course.id ? "Processing…" : Number(course.price) === 0 ? "Enroll free" : "Buy course"}
+                      </button>
+                    )}
                   </div>
                 </div>
               </article>

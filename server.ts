@@ -2,6 +2,7 @@ import express from "express";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
+import Stripe from "stripe";
 import { createServer as createViteServer } from "vite";
 import fs from "fs";
 import { promisify } from "util";
@@ -13,6 +14,106 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 const HMR_PORT = process.env.HMR_PORT ? Number(process.env.HMR_PORT) : 24679;
+
+class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+function getStripe(): Stripe {
+  if (!process.env.STRIPE_SECRET_KEY) {
+    throw new ApiError(503, "Course checkout is not configured. Set STRIPE_SECRET_KEY on the server.");
+  }
+  return new Stripe(process.env.STRIPE_SECRET_KEY);
+}
+
+async function verifyFirebaseToken(token: string): Promise<{ uid: string; email: string }> {
+  let apiKey = process.env.FIREBASE_API_KEY;
+  if (!apiKey) {
+    try {
+      const configPath = path.join(process.cwd(), "firebase-applet-config.json");
+      const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as { apiKey?: string };
+      apiKey = config.apiKey;
+    } catch (error) {
+      console.error("Could not load Firebase Web API key from applet configuration:", error);
+    }
+  }
+  if (!apiKey) {
+    throw new ApiError(503, "Student authentication is not configured. Set FIREBASE_API_KEY or provide firebase-applet-config.json.");
+  }
+
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ idToken: token }),
+  });
+  if (!response.ok) {
+    if (response.status === 400 || response.status === 401) {
+      throw new ApiError(401, "Your session is invalid or expired. Please sign in again.");
+    }
+    throw new ApiError(502, "Could not verify the student session with Firebase.");
+  }
+
+  const result = await response.json() as { users?: Array<{ localId: string; email?: string }> };
+  const account = result.users?.[0];
+  if (!account?.localId || !account.email) {
+    throw new ApiError(401, "A valid student account is required.");
+  }
+  return { uid: account.localId, email: account.email };
+}
+
+function getBearerToken(req: express.Request): string {
+  const authorization = req.header("Authorization") || "";
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  if (!match) throw new ApiError(401, "Sign in to continue.");
+  return match[1];
+}
+
+function respondWithApiError(res: express.Response, error: unknown, fallback: string): void {
+  if (error instanceof ApiError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
+  console.error(fallback, error);
+  res.status(500).json({ error: fallback });
+}
+
+app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    res.status(503).send("Stripe webhook is not configured.");
+    return;
+  }
+
+  let event: Stripe.Event;
+  try {
+    const signature = req.header("stripe-signature");
+    if (!signature) throw new Error("Missing Stripe signature.");
+    event = getStripe().webhooks.constructEvent(req.body, signature, webhookSecret);
+  } catch (error) {
+    res.status(400).send(`Invalid Stripe webhook: ${error instanceof Error ? error.message : "signature verification failed"}`);
+    return;
+  }
+
+  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const uid = session.metadata?.firebaseUid;
+    const courseId = session.metadata?.courseId;
+    if (session.payment_status !== "paid" || !uid || !courseId) {
+      res.status(400).send("Paid checkout session is missing required enrollment data.");
+      return;
+    }
+    try {
+      await recordEnrollment(uid, courseId, session.id);
+    } catch (error) {
+      console.error("Could not save paid course enrollment:", error);
+      res.status(500).send("Could not save course enrollment.");
+      return;
+    }
+  }
+  res.json({ received: true });
+});
 
 app.use(express.json());
 
@@ -206,11 +307,10 @@ async function startServer() {
   });
 }
 
-startServer();
-
 // --- Simple JSON-backed Projects CRUD API (file: data/projects.json) ---
 const DATA_DIR = path.join(process.cwd(), "data");
 const PROJECTS_FILE = path.join(DATA_DIR, "projects.json");
+const ENROLLMENTS_FILE = path.join(DATA_DIR, "enrollments.json");
 
 async function ensureDataFile(): Promise<void> {
   try {
@@ -317,6 +417,30 @@ async function writeCourses(items: any[]): Promise<void> {
   await writeFile(COURSES_FILE, JSON.stringify(items, null, 2), "utf8");
 }
 
+interface EnrollmentRecord {
+  uid: string;
+  courseId: string;
+  sessionId: string;
+  enrolledAt: string;
+}
+
+async function readEnrollments(): Promise<EnrollmentRecord[]> {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+  try {
+    await readFile(ENROLLMENTS_FILE, "utf8");
+  } catch {
+    await writeFile(ENROLLMENTS_FILE, "[]", "utf8");
+  }
+  return JSON.parse(await readFile(ENROLLMENTS_FILE, "utf8")) as EnrollmentRecord[];
+}
+
+async function recordEnrollment(uid: string, courseId: string, sessionId: string): Promise<void> {
+  const enrollments = await readEnrollments();
+  if (enrollments.some((item) => item.uid === uid && item.courseId === courseId)) return;
+  enrollments.push({ uid, courseId, sessionId, enrolledAt: new Date().toISOString() });
+  await writeFile(ENROLLMENTS_FILE, JSON.stringify(enrollments, null, 2), "utf8");
+}
+
 function validateCourse(payload: any, partial = false) {
   const errors: string[] = [];
   if (!partial || payload.title !== undefined) {
@@ -421,4 +545,76 @@ app.delete("/api/courses/:id", async (req, res) => {
     res.status(500).json({ error: "Could not delete the course." });
   }
 });
+
+app.get("/api/student/enrollments", async (req, res) => {
+  try {
+    const account = await verifyFirebaseToken(getBearerToken(req));
+    const [enrollments, courses] = await Promise.all([readEnrollments(), readCourses()]);
+    const studentCourses = enrollments
+      .filter((item) => item.uid === account.uid)
+      .map((item) => {
+        const course = courses.find((candidate) => String(candidate.id) === item.courseId);
+        return course ? { course, enrolledAt: item.enrolledAt } : null;
+      })
+      .filter((item): item is { course: any; enrolledAt: string } => item !== null);
+    res.json(studentCourses);
+  } catch (error) {
+    respondWithApiError(res, error, "Could not load student enrollments.");
+  }
+});
+
+app.post("/api/student/enrollments", async (req, res) => {
+  try {
+    const account = await verifyFirebaseToken(getBearerToken(req));
+    const courseId = typeof req.body.courseId === "string" ? req.body.courseId : "";
+    if (!courseId) throw new ApiError(400, "A course ID is required.");
+
+    const courses = await readCourses();
+    const course = courses.find((item) => String(item.id) === courseId && item.published);
+    if (!course) throw new ApiError(404, "This published course could not be found.");
+    if (Number(course.price) !== 0) throw new ApiError(400, "Paid courses must be purchased through secure checkout.");
+
+    await recordEnrollment(account.uid, courseId, `free:${account.uid}:${courseId}`);
+    res.status(201).json({ enrolled: true });
+  } catch (error) {
+    respondWithApiError(res, error, "Could not enroll in the free course.");
+  }
+});
+
+app.post("/api/checkout/session", async (req, res) => {
+  try {
+    const account = await verifyFirebaseToken(getBearerToken(req));
+    const courseId = typeof req.body.courseId === "string" ? req.body.courseId : "";
+    if (!courseId) throw new ApiError(400, "A course ID is required.");
+
+    if (!process.env.STRIPE_WEBHOOK_SECRET) {
+      throw new ApiError(503, "Course checkout is not fully configured. Set STRIPE_WEBHOOK_SECRET on the server.");
+    }
+
+    const courses = await readCourses();
+    const course = courses.find((item) => String(item.id) === courseId && item.published);
+    if (!course) throw new ApiError(404, "This published course could not be found.");
+    if (Number(course.price) <= 0) throw new ApiError(400, "Free courses do not require checkout.");
+    if (!course.stripePriceId) {
+      throw new ApiError(400, "Checkout is not available for this course yet. Ask the course administrator to configure its Stripe Price ID.");
+    }
+
+    const stripe = getStripe();
+    const appUrl = (process.env.APP_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      line_items: [{ price: course.stripePriceId, quantity: 1 }],
+      customer_email: account.email,
+      success_url: `${appUrl}/#/account?checkout=success`,
+      cancel_url: `${appUrl}/#/courses?checkout=cancelled`,
+      metadata: { firebaseUid: account.uid, courseId },
+    });
+    if (!session.url) throw new ApiError(502, "Stripe did not return a checkout link.");
+    res.json({ url: session.url });
+  } catch (error) {
+    respondWithApiError(res, error, "Could not start course checkout.");
+  }
+});
+
+startServer();
 

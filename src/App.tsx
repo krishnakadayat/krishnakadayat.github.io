@@ -8,6 +8,7 @@ import About from "./pages/About";
 import Projects from "./pages/Projects";
 import Contact from "./pages/Contact";
 import Admin from "./pages/Admin";
+import Account from "./pages/Account";
 
 export default function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -66,6 +67,8 @@ export default function App() {
               <Route path="/blog" element={<Navigate to="/" replace />} />
               <Route path="/blog/:slug" element={<Navigate to="/" replace />} />
               <Route path="/contact" element={<Contact />} />
+              <Route path="/account" element={<Account />} />
+              <Route path="/register" element={<Account initialMode="register" />} />
               <Route path="/admin" element={<Admin />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>

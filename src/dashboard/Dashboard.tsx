@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 
 export default function Dashboard() {
-  const { user, logout, isDemoUser } = useAuth();
+  const { user, logout } = useAuth();
   
   // Dashboard state variables
   const [activeTab, setActiveTab] = useState<"overview" | "courses" | "projects" | "blogs" | "messages" | "gallery">("overview");

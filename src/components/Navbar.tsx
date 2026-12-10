@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Sun, Moon, Menu, X, Terminal, ArrowRight, LayoutDashboard, LogOut } from "lucide-react";
+import { Sun, Moon, Menu, X, Terminal, ArrowRight, LayoutDashboard, LogOut, LogIn } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -12,7 +12,7 @@ interface NavbarProps {
 export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
   const [isOpen, setIsOpen] = useState(false);
   const location = useLocation();
-  const { user, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
 
   const navLinks = [
     { name: "Home", path: "/" },
@@ -70,7 +70,7 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
             ))}
 
             {/* Admin indicator link / login */}
-            {user ? (
+            {user && isAdmin ? (
               <div className="flex items-center space-x-1 pl-2 border-l border-gray-200 dark:border-gray-800">
                 <Link
                   to="/admin"
@@ -87,12 +87,31 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
                   <LogOut size={14} />
                 </button>
               </div>
+            ) : user ? (
+              <div className="flex items-center space-x-1 pl-2 border-l border-gray-200 dark:border-gray-800">
+                <Link
+                  to="/account"
+                  className="flex items-center space-x-1 rounded-md bg-gradient-to-r from-blue-600 to-red-500 px-3 py-1.5 font-mono text-xs text-white shadow-sm hover:brightness-110"
+                >
+                  <LayoutDashboard size={13} />
+                  <span>My Learning</span>
+                </Link>
+                <button
+                  onClick={logout}
+                  className="p-1.5 text-zinc-400 hover:text-red-500 rounded-md transition-colors"
+                  title="Logout"
+                  aria-label="Logout"
+                >
+                  <LogOut size={14} />
+                </button>
+              </div>
             ) : (
               <Link
-                to="/admin"
-                className="pl-4 font-mono text-xs text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+                to="/account"
+                className="ml-2 inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-blue-600 to-red-500 px-3 py-1.5 font-mono text-xs text-white shadow-sm transition hover:brightness-110"
               >
-                Admin
+                <LogIn size={13} />
+                <span>Login</span>
               </Link>
             )}
 
@@ -149,7 +168,7 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
                   {link.name}
                 </Link>
               ))}
-              {user ? (
+              {user && isAdmin ? (
                 <>
                   <Link
                     to="/admin"
@@ -170,13 +189,35 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
                     <span>Logout</span>
                   </button>
                 </>
+              ) : user ? (
+                <>
+                  <Link
+                    to="/account"
+                    onClick={() => setIsOpen(false)}
+                    className="flex items-center space-x-2 px-3 py-2 rounded-md font-mono text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-900/50"
+                  >
+                    <LayoutDashboard size={14} />
+                    <span>My Learning</span>
+                  </Link>
+                  <button
+                    onClick={() => {
+                      logout();
+                      setIsOpen(false);
+                    }}
+                    className="w-full flex items-center space-x-2 px-3 py-2 rounded-md font-mono text-sm text-red-500 hover:bg-zinc-50 dark:hover:bg-zinc-900/50 text-left"
+                  >
+                    <LogOut size={14} />
+                    <span>Logout</span>
+                  </button>
+                </>
               ) : (
                 <Link
-                  to="/admin"
+                  to="/account"
                   onClick={() => setIsOpen(false)}
-                  className="block px-3 py-2 rounded-md font-mono text-sm text-zinc-500 dark:text-zinc-400"
+                  className="flex items-center space-x-2 px-3 py-2 rounded-md font-mono text-sm text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-900/50"
                 >
-                  Admin Login
+                  <LogIn size={14} />
+                  <span>Login</span>
                 </Link>
               )}
             </div>

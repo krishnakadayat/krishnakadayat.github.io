@@ -2,9 +2,10 @@ import React, { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import Dashboard from "../dashboard/Dashboard";
 import { Terminal, Lock, AlertCircle } from "lucide-react";
+import { Navigate } from "react-router-dom";
 
 export default function Admin() {
-  const { user, isDemoUser, login, loading } = useAuth();
+  const { user, isAdmin, login, loading } = useAuth();
   
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -14,8 +15,6 @@ export default function Admin() {
   const accentButton = "bg-[#8f1d24] hover:bg-[#a52830] text-white shadow-[0_16px_35px_rgba(143,29,36,0.28)]";
 
   // Parse active auth state
-  const isAuthenticated = !!user || isDemoUser;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
@@ -53,9 +52,10 @@ export default function Admin() {
   }
 
   // If already authenticated, redirect to full workspace UI
-  if (isAuthenticated) {
+  if (isAdmin) {
     return <Dashboard />;
   }
+  if (user) return <Navigate to="/account" replace />;
 
   return (
     <div className="min-h-screen bg-[#17090b] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8">
@@ -67,7 +67,7 @@ export default function Admin() {
           </div>
 
           <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Administrative Access Link
+            Admin Sign In
           </h2>
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
             Secure portal for content and portfolio updates.
@@ -85,16 +85,16 @@ export default function Admin() {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="email-address" className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                Username
+                Email
               </label>
               <input
                 id="email-address"
                 name="email"
-                type="text"
+                type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="krishna"
+                placeholder="you@example.com"
                 className="appearance-none relative block w-full px-3.5 py-2.5 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 placeholder-slate-400 text-slate-900 dark:text-white rounded-xl text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200 dark:focus:ring-blue-900/50 transition-all"
               />
             </div>
