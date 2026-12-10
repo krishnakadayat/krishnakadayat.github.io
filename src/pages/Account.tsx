@@ -68,6 +68,7 @@ export default function Account({ initialMode = "login" }: AccountProps) {
         "auth/email-already-in-use": "An account already exists for this email.",
         "auth/invalid-email": "Enter a valid email address.",
         "auth/invalid-credential": "The email or password is incorrect.",
+        "auth/operation-not-allowed": "Email/Password sign-in is disabled. Enable it in Firebase Console under Authentication > Sign-in method.",
         "auth/weak-password": "Choose a password with at least 6 characters.",
       };
       setError(messages[code || ""] || (authError instanceof Error ? authError.message : "Could not authenticate."));

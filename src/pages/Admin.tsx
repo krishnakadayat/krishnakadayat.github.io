@@ -29,8 +29,9 @@ export default function Admin() {
       await login(email, password);
     } catch (err: any) {
       console.error("Firebase auth login failure:", err);
-      // Give readable security reports
-      if (err.code === "auth/user-not-found" || err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
+      if (err.code === "auth/operation-not-allowed") {
+        setErrorCode("Email/Password sign-in is disabled. Enable it in Firebase Console under Authentication > Sign-in method.");
+      } else if (err.code === "auth/user-not-found" || err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
         setErrorCode("Invalid credential signature. Access authorization denied.");
       } else {
         setErrorCode(err.message || "An unexpected authenticator report arose.");
