@@ -6,7 +6,8 @@ import {
   onAuthStateChanged,
   createUserWithEmailAndPassword,
   updateProfile,
-  sendEmailVerification
+  sendEmailVerification,
+  sendPasswordResetEmail
 } from "firebase/auth";
 import { auth } from "../firebase/firebase";
 
@@ -15,11 +16,12 @@ interface AuthContextType {
   loading: boolean;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
-const ADMIN_EMAIL = "krishnakadayat112@gmail.com";
+export const ADMIN_EMAIL = "krishnakadayat112@gmail.com";
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -47,6 +49,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const resetPassword = async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+  };
+
   const register = async (name: string, email: string, password: string) => {
     setLoading(true);
     try {
@@ -70,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, isAdmin, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, isAdmin, login, resetPassword, register, logout }}>
       {children}
     </AuthContext.Provider>
   );
