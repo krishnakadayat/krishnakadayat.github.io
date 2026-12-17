@@ -146,8 +146,7 @@ export default function Admin() {
                   setErrorCode("");
                   setNotice("");
                 }}
-                placeholder="myacademy or you@example.com"
-                className="block w-full rounded-xl border border-[#60363b] bg-[#180b0d] px-4 py-3 text-sm text-[#fff7f7] placeholder:text-[#92777a] outline-none transition focus:border-[#d2666e] focus:ring-4 focus:ring-[#8f1d24]/20"
+                className="block w-full rounded-xl border border-[#60363b] bg-[#180b0d] px-4 py-3 text-sm text-[#fff7f7] outline-none transition focus:border-[#d2666e] focus:ring-4 focus:ring-[#8f1d24]/20"
               />
             </div>
 
@@ -162,8 +161,7 @@ export default function Admin() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="block w-full rounded-xl border border-[#60363b] bg-[#180b0d] px-4 py-3 text-sm text-[#fff7f7] placeholder:text-[#92777a] outline-none transition focus:border-[#d2666e] focus:ring-4 focus:ring-[#8f1d24]/20"
+                className="block w-full rounded-xl border border-[#60363b] bg-[#180b0d] px-4 py-3 text-sm text-[#fff7f7] outline-none transition focus:border-[#d2666e] focus:ring-4 focus:ring-[#8f1d24]/20"
               />
             </div>
           </div>

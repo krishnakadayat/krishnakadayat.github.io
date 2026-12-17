@@ -6,6 +6,10 @@ import Stripe from "stripe";
 import { createServer as createViteServer } from "vite";
 import fs from "fs";
 import { promisify } from "util";
+import { createHmac, randomInt, timingSafeEqual } from "crypto";
+import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
+import { getAuth as getAdminAuth } from "firebase-admin/auth";
+import { getFirestore as getAdminFirestore, Timestamp } from "firebase-admin/firestore";
 const readFile = promisify(fs.readFile);
 const writeFile = promisify(fs.writeFile);
 
@@ -14,6 +18,79 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT ? Number(process.env.PORT) : 3000;
 const HMR_PORT = process.env.HMR_PORT ? Number(process.env.HMR_PORT) : 24679;
+const FIREBASE_PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "gen-lang-client-0939365739";
+const FIRESTORE_DATABASE_ID = process.env.FIRESTORE_DATABASE_ID || "ai-studio-9d9ce03b-03b7-4615-82c5-8c06c8b94fc5";
+const ADMIN_EMAIL = "krishnakadayat112@gmail.com";
+const PASSWORD_RESET_TTL_MS = 10 * 60 * 1000;
+const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
+const PASSWORD_RESET_WINDOW_MS = 60 * 60 * 1000;
+const PASSWORD_RESET_MAX_REQUESTS = 3;
+const PASSWORD_RESET_MAX_ATTEMPTS = 5;
+
+function getPasswordResetSecret(): string {
+  const secret = process.env.PASSWORD_RESET_HMAC_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new ApiError(503, "Student password reset is not configured. Set PASSWORD_RESET_HMAC_SECRET to a secret of at least 32 characters.");
+  }
+  return secret;
+}
+
+function getFirebaseAdminServices() {
+  const serviceAccountJson = process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT;
+  const appName = "student-password-reset";
+  const firebaseApp = getApps().find((candidate) => candidate.name === appName) || initializeApp({
+    credential: serviceAccountJson ? cert(JSON.parse(serviceAccountJson)) : applicationDefault(),
+    projectId: FIREBASE_PROJECT_ID,
+  }, appName);
+  return {
+    auth: getAdminAuth(firebaseApp),
+    firestore: getAdminFirestore(firebaseApp, FIRESTORE_DATABASE_ID),
+  };
+}
+
+function getPasswordResetEmailConfig(): { apiKey: string; from: string } {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.RESEND_FROM_EMAIL;
+  if (!apiKey || !from) {
+    throw new ApiError(503, "Student password reset is not configured. Set RESEND_API_KEY and RESEND_FROM_EMAIL.");
+  }
+  return { apiKey, from };
+}
+
+function passwordResetEmailKey(email: string, secret: string): string {
+  return createHmac("sha256", secret).update(email).digest("hex");
+}
+
+function passwordResetCodeHash(email: string, uid: string, code: string, secret: string): string {
+  return createHmac("sha256", secret).update(`${email}\0${uid}\0${code}`).digest("hex");
+}
+
+async function sendPasswordResetCode(email: string, code: string): Promise<void> {
+  const { apiKey, from } = getPasswordResetEmailConfig();
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [email],
+      subject: "Your Krishna Academy password reset code",
+      text: `Your password reset code is ${code}. It expires in 10 minutes. If you did not request this, you can ignore this email.`,
+      html: `<p>Your Krishna Academy password reset code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. If you did not request this, you can ignore this email.</p>`,
+    }),
+  });
+  if (!response.ok) {
+    const details = await response.text();
+    console.error("Resend password reset email failed:", response.status, details.slice(0, 500));
+    throw new ApiError(502, "Could not send the verification code. Please try again later.");
+  }
+}
+
+function isValidEmail(email: string): boolean {
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
 
 class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -116,6 +193,159 @@ app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async
 });
 
 app.use(express.json());
+
+app.post("/api/auth/student-password-reset/request", async (req, res) => {
+  try {
+    const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim() : "";
+    if (!isValidEmail(rawEmail)) {
+      res.status(400).json({ error: "Enter a valid email address." });
+      return;
+    }
+
+    getPasswordResetEmailConfig();
+    const email = rawEmail.toLowerCase();
+    const secret = getPasswordResetSecret();
+    const { auth, firestore } = getFirebaseAdminServices();
+    let account = null;
+    try {
+      const user = await auth.getUserByEmail(email);
+      if (
+        user.email?.toLowerCase() !== ADMIN_EMAIL &&
+        !user.disabled &&
+        user.providerData.some((provider) => provider.providerId === "password")
+      ) {
+        account = user;
+      }
+    } catch (error) {
+      if ((error as { code?: string }).code !== "auth/user-not-found") {
+        throw error;
+      }
+    }
+
+    const now = Date.now();
+    const emailKey = passwordResetEmailKey(email, secret);
+    const challengeRef = firestore.collection("studentPasswordResetChallenges").doc(emailKey);
+    const code = account ? String(randomInt(100000, 1000000)) : null;
+    const codeHash = account && code
+      ? passwordResetCodeHash(email, account.uid, code, secret)
+      : null;
+
+    const canSend = await firestore.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(challengeRef);
+      const previous = snapshot.data();
+      const lastRequestedAt = previous?.lastRequestedAt?.toMillis?.() || 0;
+      if (now - lastRequestedAt < PASSWORD_RESET_COOLDOWN_MS) {
+        return false;
+      }
+
+      const previousWindowStart = previous?.requestWindowStartedAt?.toMillis?.() || 0;
+      const windowStartedAt = now - previousWindowStart < PASSWORD_RESET_WINDOW_MS
+        ? previousWindowStart
+        : now;
+      const requestCount = windowStartedAt === previousWindowStart
+        ? Number(previous?.requestCount || 0)
+        : 0;
+      if (requestCount >= PASSWORD_RESET_MAX_REQUESTS) {
+        return false;
+      }
+
+      transaction.set(challengeRef, {
+        uid: account?.uid || null,
+        codeHash,
+        expiresAt: Timestamp.fromMillis(now + PASSWORD_RESET_TTL_MS),
+        attempts: 0,
+        lastRequestedAt: Timestamp.fromMillis(now),
+        requestWindowStartedAt: Timestamp.fromMillis(windowStartedAt),
+        requestCount: requestCount + 1,
+      });
+      return true;
+    });
+
+    if (canSend && account && code) {
+      try {
+        await sendPasswordResetCode(email, code);
+      } catch (error) {
+        try {
+          await challengeRef.update({
+            uid: null,
+            codeHash: null,
+            expiresAt: Timestamp.fromMillis(Date.now()),
+          });
+        } catch (cleanupError) {
+          console.error("Could not invalidate an unsent student password reset code:", cleanupError);
+        }
+        throw error;
+      }
+    }
+
+    res.status(202).json({
+      message: "If a student account exists for that email, a verification code has been sent.",
+    });
+  } catch (error) {
+    respondWithApiError(res, error, "Could not start the student password reset.");
+  }
+});
+
+app.post("/api/auth/student-password-reset/verify", async (req, res) => {
+  try {
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+    const code = typeof req.body?.code === "string" ? req.body.code.trim() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!isValidEmail(email) || !/^\d{6}$/.test(code) || password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: "Enter a valid email, six-digit code, and password with at least 6 characters." });
+      return;
+    }
+
+    const secret = getPasswordResetSecret();
+    const { auth, firestore } = getFirebaseAdminServices();
+    const emailKey = passwordResetEmailKey(email, secret);
+    const challengeRef = firestore.collection("studentPasswordResetChallenges").doc(emailKey);
+    const now = Date.now();
+
+    const result = await firestore.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(challengeRef);
+      const challenge = snapshot.data();
+      const expiresAt = challenge?.expiresAt?.toMillis?.() || 0;
+      const uid = challenge?.uid;
+      const storedHash = challenge?.codeHash;
+      const attempts = Number(challenge?.attempts || 0);
+
+      if (!uid || !storedHash || expiresAt <= now || attempts >= PASSWORD_RESET_MAX_ATTEMPTS) {
+        if (snapshot.exists) transaction.delete(challengeRef);
+        return { valid: false, uid: "" };
+      }
+
+      const expectedHash = passwordResetCodeHash(email, uid, code, secret);
+      const storedHashBuffer = Buffer.from(storedHash, "hex");
+      const expectedHashBuffer = Buffer.from(expectedHash, "hex");
+      if (
+        storedHashBuffer.length !== expectedHashBuffer.length ||
+        !/^[a-f0-9]{64}$/i.test(storedHash) ||
+        !timingSafeEqual(storedHashBuffer, expectedHashBuffer)
+      ) {
+        if (attempts + 1 >= PASSWORD_RESET_MAX_ATTEMPTS) {
+          transaction.delete(challengeRef);
+        } else {
+          transaction.update(challengeRef, { attempts: attempts + 1 });
+        }
+        return { valid: false, uid: "" };
+      }
+
+      transaction.delete(challengeRef);
+      return { valid: true, uid };
+    });
+
+    if (!result.valid) {
+      res.status(400).json({ error: "The code is invalid or expired. Request a new code and try again." });
+      return;
+    }
+
+    await auth.updateUser(result.uid, { password });
+    res.json({ message: "Your password has been reset. You can now sign in." });
+  } catch (error) {
+    respondWithApiError(res, error, "Could not reset the student password.");
+  }
+});
 
 // Initialize server-side Gemini API client lazy-loaded
 let aiClient: GoogleGenAI | null = null;
