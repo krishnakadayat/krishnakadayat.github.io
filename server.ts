@@ -6,7 +6,7 @@ import Stripe from "stripe";
 import { createServer as createViteServer } from "vite";
 import fs from "fs";
 import { promisify } from "util";
-import { createHmac, randomInt, timingSafeEqual } from "crypto";
+import { createHash, createHmac, randomInt, timingSafeEqual } from "crypto";
 import { applicationDefault, cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth as getAdminAuth } from "firebase-admin/auth";
 import { getFirestore as getAdminFirestore, Timestamp } from "firebase-admin/firestore";
@@ -105,7 +105,7 @@ function getStripe(): Stripe {
   return new Stripe(process.env.STRIPE_SECRET_KEY);
 }
 
-async function verifyFirebaseToken(token: string): Promise<{ uid: string; email: string }> {
+async function verifyFirebaseToken(token: string): Promise<{ uid: string; email: string; emailVerified: boolean }> {
   let apiKey = process.env.FIREBASE_API_KEY;
   if (!apiKey) {
     try {
@@ -132,12 +132,12 @@ async function verifyFirebaseToken(token: string): Promise<{ uid: string; email:
     throw new ApiError(502, "Could not verify the student session with Firebase.");
   }
 
-  const result = await response.json() as { users?: Array<{ localId: string; email?: string }> };
+  const result = await response.json() as { users?: Array<{ localId: string; email?: string; emailVerified?: boolean }> };
   const account = result.users?.[0];
   if (!account?.localId || !account.email) {
     throw new ApiError(401, "A valid student account is required.");
   }
-  return { uid: account.localId, email: account.email };
+  return { uid: account.localId, email: account.email, emailVerified: Boolean(account.emailVerified) };
 }
 
 function getBearerToken(req: express.Request): string {
@@ -145,6 +145,13 @@ function getBearerToken(req: express.Request): string {
   const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) throw new ApiError(401, "Sign in to continue.");
   return match[1];
+}
+
+async function verifyAdminRequest(req: express.Request): Promise<void> {
+  const account = await verifyFirebaseToken(getBearerToken(req));
+  if (!account.emailVerified || account.email.toLowerCase() !== ADMIN_EMAIL) {
+    throw new ApiError(403, "Verified administrator access is required.");
+  }
 }
 
 function respondWithApiError(res: express.Response, error: unknown, fallback: string): void {
@@ -627,6 +634,12 @@ app.delete("/api/projects/:id", async (req, res) => {
 
 // --- Course CMS API (MySQL/Prisma with a local JSON fallback) ---
 const COURSES_FILE = path.join(DATA_DIR, "courses.json");
+const COURSE_NOTES_DIR = path.join(DATA_DIR, "course-notes");
+
+function getCourseNotesPath(courseId: string): string {
+  const fileName = createHash("sha256").update(courseId).digest("hex");
+  return path.join(COURSE_NOTES_DIR, `${fileName}.pdf`);
+}
 
 async function ensureCoursesFile(): Promise<void> {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -773,6 +786,72 @@ app.delete("/api/courses/:id", async (req, res) => {
   } catch (error) {
     console.error("Failed deleting course:", error);
     res.status(500).json({ error: "Could not delete the course." });
+  }
+});
+
+app.post(
+  "/api/courses/:id/notes",
+  (req, res, next) => {
+    verifyAdminRequest(req)
+      .then(() => next())
+      .catch((error) => respondWithApiError(res, error, "Could not authorize the course note upload."));
+  },
+  express.raw({ type: "application/pdf", limit: "20mb" }),
+  async (req, res) => {
+    try {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: "Select a PDF course note to upload." });
+      }
+      if (!req.body.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
+        return res.status(400).json({ error: "The uploaded file is not a valid PDF." });
+      }
+
+      const items = await readCourses();
+      const course = items.find((item) => String(item.id) === String(req.params.id));
+      if (!course) return res.status(404).json({ error: "Course not found." });
+
+      await fs.promises.mkdir(COURSE_NOTES_DIR, { recursive: true });
+      await fs.promises.writeFile(getCourseNotesPath(String(course.id)), req.body);
+      course.notesAvailable = true;
+      course.updatedAt = new Date().toISOString();
+      await writeCourses(items);
+      res.json({ notesAvailable: true });
+    } catch (error) {
+      respondWithApiError(res, error, "Could not upload the course note.");
+    }
+  },
+);
+
+app.get("/api/courses/:id/notes", async (req, res) => {
+  try {
+    const account = await verifyFirebaseToken(getBearerToken(req));
+    const items = await readCourses();
+    const course = items.find((item) => String(item.id) === String(req.params.id));
+    if (!course || !course.notesAvailable) {
+      return res.status(404).json({ error: "Course notes were not found." });
+    }
+
+    const isAdmin = account.emailVerified && account.email.toLowerCase() === ADMIN_EMAIL;
+    if (!isAdmin) {
+      const enrollments = await readEnrollments();
+      const isEnrolled = enrollments.some(
+        (item) => item.uid === account.uid && item.courseId === String(course.id),
+      );
+      if (!isEnrolled) {
+        return res.status(403).json({ error: "Enroll in this course to access its notes." });
+      }
+    }
+
+    const notes = await fs.promises.readFile(getCourseNotesPath(String(course.id)));
+    res
+      .type("application/pdf")
+      .attachment(`${course.slug || "course"}-notes.pdf`)
+      .send(notes);
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+      return res.status(404).json({ error: "Course notes were not found." });
+    }
+    respondWithApiError(res, error, "Could not load the course note.");
   }
 });
 

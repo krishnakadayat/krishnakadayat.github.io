@@ -67,6 +67,7 @@ export interface Course {
   featured: boolean;
   published: boolean;
   stripePriceId: string;
+  notesAvailable?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }

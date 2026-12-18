@@ -18,7 +18,8 @@ export default function Navbar({ darkMode, setDarkMode }: NavbarProps) {
     { name: "Home", path: "/" },
     { name: "About", path: "/about" },
     { name: "Courses", path: "/courses" },
-    { name: "Contact", path: "/contact" }
+    { name: "Contact", path: "/contact" },
+    ...(!user ? [{ name: "Admin", path: "/admin" }] : [])
   ];
 
   const isActive = (path: string) => {

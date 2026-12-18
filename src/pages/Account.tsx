@@ -1,9 +1,10 @@
 import React, { FormEvent, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { AlertCircle, BookOpen, LogOut, UserRound } from "lucide-react";
+import { AlertCircle, BookOpen, Download, LogOut, UserRound } from "lucide-react";
 import { ADMIN_EMAIL, useAuth } from "../context/AuthContext";
 import { getStudentEnrollments } from "../services/enrollmentService";
 import { StudentEnrollment } from "../types";
+import { downloadCourseNote } from "../services/courseService";
 
 interface AccountProps {
   initialMode?: "login" | "register";
@@ -24,6 +25,24 @@ export default function Account({ initialMode = "login" }: AccountProps) {
   const [enrollments, setEnrollments] = useState<StudentEnrollment[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  const handleCourseNoteDownload = async (courseId: string, courseTitle: string) => {
+    if (!user) return;
+    setError("");
+    try {
+      const file = await downloadCourseNote(user, courseId);
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${courseTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-notes.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (downloadError) {
+      setError(downloadError instanceof Error ? downloadError.message : "Could not download the course note.");
+    }
+  };
 
   useEffect(() => {
     setMode(initialMode);
@@ -193,6 +212,15 @@ export default function Account({ initialMode = "login" }: AccountProps) {
                   <h3 className="mt-2 text-lg font-bold text-zinc-900 dark:text-white">{course.title}</h3>
                   <p className="mt-2 text-sm text-zinc-500">{course.description}</p>
                   <p className="mt-4 text-xs text-zinc-400">Enrolled {new Date(enrolledAt).toLocaleDateString()}</p>
+                  {course.notesAvailable && course.id && (
+                    <button
+                      type="button"
+                      onClick={() => course.id && handleCourseNoteDownload(course.id, course.title)}
+                      className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#8f1d24] px-4 py-2 text-xs font-semibold text-white hover:bg-[#a52830]"
+                    >
+                      <Download size={14} /> Download course notes
+                    </button>
+                  )}
                 </article>
               ))}
             </div>

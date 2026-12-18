@@ -15,7 +15,7 @@ import {
 } from "../services/extraService";
 import { Project, Blog, Message, Certificate, GalleryItem } from "../types";
 import { Course } from "../types";
-import { getCourses, addCourse, updateCourse, deleteCourse } from "../services/courseService";
+import { getCourses, addCourse, updateCourse, deleteCourse, uploadCourseNote } from "../services/courseService";
 import { 
   LayoutDashboard, Server, BookOpen, MessageSquare, 
   Award, Image, LogOut, Plus, Sparkles, Trash2, 
@@ -38,6 +38,7 @@ export default function Dashboard() {
   const [showCourseModal, setShowCourseModal] = useState(false);
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [courseError, setCourseError] = useState("");
+  const [courseNoteFile, setCourseNoteFile] = useState<File | null>(null);
   const [courseForm, setCourseForm] = useState({
     title: "",
     description: "",
@@ -331,6 +332,10 @@ export default function Dashboard() {
   const handleCourseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCourseError("");
+    if (courseNoteFile && (courseNoteFile.type !== "application/pdf" || courseNoteFile.size > 20 * 1024 * 1024)) {
+      setCourseError("Choose a PDF course note smaller than 20 MB.");
+      return;
+    }
     const payload = {
       title: courseForm.title.trim(),
       description: courseForm.description.trim(),
@@ -346,13 +351,26 @@ export default function Dashboard() {
     };
 
     try {
+      let savedCourse: Course;
       if (editingCourse?.id) {
-        await updateCourse(editingCourse.id, payload);
+        savedCourse = await updateCourse(editingCourse.id, payload);
       } else {
-        await addCourse({ ...payload, slug: "" });
+        savedCourse = await addCourse({ ...payload, slug: "" });
+      }
+      if (courseNoteFile) {
+        if (!user || !savedCourse.id) {
+          throw new Error("Sign in as an administrator before uploading course notes.");
+        }
+        try {
+          await uploadCourseNote(user, savedCourse.id, courseNoteFile);
+        } catch (error) {
+          setEditingCourse(savedCourse);
+          throw new Error(`Course saved, but the note upload failed: ${error instanceof Error ? error.message : "Please try again."}`);
+        }
       }
       setShowCourseModal(false);
       setEditingCourse(null);
+      setCourseNoteFile(null);
       setCourseForm({
         title: "", description: "", coverImage: "", price: "0", currency: "usd",
         category: "Development", level: "Beginner", durationHours: "0",
@@ -587,6 +605,7 @@ export default function Dashboard() {
                     onClick={() => {
                       setEditingCourse(null);
                       setCourseError("");
+                      setCourseNoteFile(null);
                       setCourseForm({
                         title: "", description: "", coverImage: "", price: "0", currency: "usd",
                         category: "Development", level: "Beginner", durationHours: "0",
@@ -626,6 +645,9 @@ export default function Dashboard() {
                           </span>
                         </div>
                         <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-zinc-400">{course.description}</p>
+                        <p className="mt-2 text-[10px] font-mono text-zinc-500">
+                          {course.notesAvailable ? "PDF NOTES AVAILABLE" : "NO COURSE NOTES"}
+                        </p>
                         <div className="mt-4 flex items-center justify-between border-t border-zinc-800 pt-4">
                           <strong className="text-sm text-white">{course.currency.toUpperCase()} {Number(course.price).toFixed(2)}</strong>
                           <div className="flex gap-2">
@@ -633,6 +655,7 @@ export default function Dashboard() {
                               onClick={() => {
                                 setEditingCourse(course);
                                 setCourseError("");
+                                setCourseNoteFile(null);
                                 setCourseForm({
                                   title: course.title,
                                   description: course.description,
@@ -993,6 +1016,18 @@ export default function Dashboard() {
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-[10px] font-mono text-zinc-400">Cover Image URL</label>
                   <input type="url" value={courseForm.coverImage} onChange={(e) => setCourseForm((v) => ({ ...v, coverImage: e.target.value }))} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-xs text-zinc-100 focus:outline-none" placeholder="https://..." />
+                </div>
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-[10px] font-mono text-zinc-400">Course Notes (PDF, max 20 MB)</label>
+                  {editingCourse?.notesAvailable && (
+                    <p className="text-[10px] text-emerald-400">A PDF is already uploaded. Selecting a file replaces it.</p>
+                  )}
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={(e) => setCourseNoteFile(e.target.files?.[0] || null)}
+                    className="w-full text-xs text-zinc-300 file:mr-3 file:rounded file:border-0 file:bg-zinc-800 file:px-3 file:py-2 file:text-xs file:text-zinc-200"
+                  />
                 </div>
               </div>
               <div className="flex flex-wrap gap-5 pt-2">
